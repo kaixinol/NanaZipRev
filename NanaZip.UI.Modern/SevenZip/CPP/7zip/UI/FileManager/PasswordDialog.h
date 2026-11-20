@@ -18,6 +18,10 @@
 
 #include "PasswordDialogRes.h"
 
+// **************** NanaZip Modification Start ****************
+void CloseActivePasswordDialog();
+// **************** NanaZip Modification End ****************
+
 class CPasswordDialog: public NWindows::NControl::CModalDialog
 {
   NWindows::NControl::CEdit _passwordEdit;

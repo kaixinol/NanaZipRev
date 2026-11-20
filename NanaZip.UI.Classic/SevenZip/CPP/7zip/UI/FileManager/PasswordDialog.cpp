@@ -66,6 +66,23 @@ static LRESULT CALLBACK PasswordEditSubclassProc(
 #endif
 // **************** NanaZip Modification End ****************
 
+// **************** NanaZip Modification Start ****************
+// The password dialog runs on the archive worker thread. The main
+// thread uses this handle to cancel it when the window is closing.
+static volatile HWND g_PasswordDialogHWND = NULL;
+static volatile LONG g_PasswordDialogClosing = 0;
+
+void CloseActivePasswordDialog()
+{
+  ::InterlockedExchange(&g_PasswordDialogClosing, 1);
+  HWND hWnd = (HWND)::InterlockedExchangePointer(
+      reinterpret_cast<PVOID volatile *>(&g_PasswordDialogHWND), NULL);
+  if (hWnd != NULL && ::IsWindow(hWnd))
+    ::PostMessage(hWnd, WM_COMMAND,
+        MAKEWPARAM(IDCANCEL, BN_CLICKED), 0);
+}
+// **************** NanaZip Modification End ****************
+
 void CPasswordDialog::ReadControls()
 {
   _passwordEdit.GetText(Password);
@@ -80,6 +97,19 @@ void CPasswordDialog::SetTextSpec()
 
 bool CPasswordDialog::OnInit()
 {
+  // **************** NanaZip Modification Start ****************
+  ::InterlockedExchangePointer(
+      reinterpret_cast<PVOID volatile *>(&g_PasswordDialogHWND),
+      (PVOID)(HWND)*this);
+  if (::InterlockedCompareExchange(&g_PasswordDialogClosing, 0, 0) != 0)
+  {
+    // The main window closed before this dialog was created. Cancel it
+    // once its modal loop starts, so the worker can still finish.
+    ::PostMessage((HWND)*this, WM_COMMAND,
+        MAKEWPARAM(IDCANCEL, BN_CLICKED), 0);
+    return true;
+  }
+  // **************** NanaZip Modification End ****************
   #ifdef LANG
   LangSetWindowText(*this, IDD_PASSWORD);
   LangSetDlgItems(*this, kLangIDs, ARRAY_SIZE(kLangIDs));
@@ -243,6 +273,12 @@ bool CPasswordDialog::OnMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
 bool CPasswordDialog::OnDestroy()
 {
+  // **************** NanaZip Modification Start ****************
+  // A newer dialog may already have replaced this one; don't clear it.
+  ::InterlockedCompareExchangePointer(
+      reinterpret_cast<PVOID volatile *>(&g_PasswordDialogHWND), NULL,
+      (PVOID)(HWND)*this);
+  // **************** NanaZip Modification End ****************
 #ifndef _SFX
   // DialogBoxParam re-enables owners but never promises to reactivate
   // them. Give the foreground back before this dialog dies, or Windows

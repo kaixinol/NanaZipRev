@@ -970,6 +970,35 @@ INT_PTR CProgressDialog::Create(const UString &title, NWindows::CThread &thread,
     _wasCreated = true;
     _dialogCreatedEvent.Set();
   }
+  // **************** NanaZip Modification Start ****************
+  // Tearing down the worker's password dialog sends messages to this
+  // thread, so waiting without pumping would freeze the process. Hold
+  // WM_QUIT instead of dispatching it: WinMain2's loop still needs it.
+  bool needPostQuit = false;
+  int quitCode = 0;
+  for (;;)
+  {
+    DWORD waitResult = ::WaitForSingleObject((HANDLE)thread, 0);
+    if (waitResult == WAIT_OBJECT_0 || waitResult == WAIT_FAILED)
+      break;
+    MSG msg;
+    while (::PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
+    {
+      if (msg.message == WM_QUIT)
+      {
+        needPostQuit = true;
+        quitCode = (int)msg.wParam;
+        continue;
+      }
+      ::TranslateMessage(&msg);
+      ::DispatchMessage(&msg);
+    }
+    ::Sleep(10);
+  }
+  // The modal loop above may already have consumed WM_QUIT.
+  if (needPostQuit || (wndParent != NULL && !::IsWindow(wndParent)))
+    ::PostQuitMessage(quitCode);
+  // **************** NanaZip Modification End ****************
   thread.Wait_Close();
   if (!MessagesDisplayed)
     MessageBoxW(wndParent, L"Progress Error", L"NanaZip Rev", MB_ICONERROR);

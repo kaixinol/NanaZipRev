@@ -32,6 +32,9 @@
 #include "LangUtils.h"
 #include "MyLoadMenu.h"
 #include "Panel.h"
+// **************** NanaZip Modification Start ****************
+#include "PasswordDialog.h"
+// **************** NanaZip Modification End ****************
 #include "RegistryUtils.h"
 #include "StringUtils.h"
 #include "ViewSettings.h"
@@ -1099,6 +1102,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
       // ::DragAcceptFiles(hWnd, TRUE);
       RegisterDragDrop(hWnd, g_App._dropTarget);
 
+      break;
+    }
+
+    case WM_CLOSE:
+    {
+      // **************** NanaZip Modification Start ****************
+      // Cancel a password prompt still running on the archive worker
+      // thread before this window and its owned windows are destroyed.
+      CloseActivePasswordDialog();
+      // **************** NanaZip Modification End ****************
       break;
     }
 
