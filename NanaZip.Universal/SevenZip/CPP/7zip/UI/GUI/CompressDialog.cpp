@@ -1398,7 +1398,11 @@ bool CCompressDialog::OnCommand(unsigned code, unsigned itemID, LPARAM lParam)
       {
         Get_FormatOptions().ResetForLevelChange();
 
-        SetMethod(); // call it if level changes method
+        // **************** NanaZip Modification Start ****************
+        // SetMethod(); // call it if level changes method
+        SetMethod(GetMethodID_RAW());
+        MethodChanged();
+        // **************** NanaZip Modification End ****************
 
         // call the following if level change keeps old method
         /*
