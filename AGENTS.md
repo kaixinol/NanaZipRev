@@ -4,7 +4,11 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) word by word before writing code, and check every change against it before committing.
 
-The `## AI/LLM use when contributing` section does not apply, except that commit messages and pull request descriptions must be in English and commit messages stay one sentence, adding lines only for essential context or attribution. Do not hard-wrap commit messages; the subject and each body paragraph are single lines.
+The `## AI/LLM use when contributing` section does not apply, except that commit messages and pull request descriptions must be in English.
+
+A commit message is one sentence, then an optional paragraph of detail, then an optional `See M2Team/NanaZip#N` line for each upstream reference, separated by blank lines. Omit the detail when the change is simple or the code comments already explain it. Do not hard-wrap commit messages; the subject and each body paragraph are single lines.
+
+Add the `See` line only when the change addresses upstream behavior; fixing what an earlier commit of this fork introduced gets no reference, even when it edits inherited code.
 
 ## Keep changes minimal
 
