@@ -39,7 +39,11 @@ void OptionsDialog(HWND hwndOwner, HINSTANCE /* hInstance */)
       SIZED_DIALOG(IDD_MENU),
       SIZED_DIALOG(IDD_FOLDERS),
       SIZED_DIALOG(IDD_EDIT),
-      SIZED_DIALOG(IDD_SETTINGS)
+      // **************** NanaZip Modification Start ****************
+      // NanaZip Classic shows the built-in English labels only, and the
+      // widest one fits the half-width column, so the compact always fits.
+      IDD_SETTINGS_COMPACT
+      // **************** NanaZip Modification End ****************
   };
 
   NControl::CPropertyPage *pagePointers[] = { &menuPage, &foldersPage, &editPage, &settingsPage };
@@ -48,7 +52,13 @@ void OptionsDialog(HWND hwndOwner, HINSTANCE /* hInstance */)
   {
     NControl::CPageInfo &page = pages.AddNew();
     page.ID = pageIDs[i];
-    LangString_OnlyFromLangFile(page.ID, page.Title);
+    // **************** NanaZip Modification Start ****************
+    // The compact settings template has no title resource of its own, so
+    // the title is looked up with IDD_SETTINGS.
+    LangString_OnlyFromLangFile(
+        page.ID == IDD_SETTINGS_COMPACT ? IDD_SETTINGS : page.ID,
+        page.Title);
+    // **************** NanaZip Modification End ****************
     page.Page = pagePointers[i];
   }
 

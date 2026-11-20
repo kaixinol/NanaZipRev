@@ -1,6 +1,12 @@
 ﻿#define IDD_SETTINGS     2500
 #define IDD_SETTINGS_2  12500
 
+// **************** NanaZip Modification Start ****************
+// The compact template mirrors IDD_SETTINGS in two columns and keeps its id
+// inside the fork's 4096..5999 block, like the other settings ids below.
+#define IDD_SETTINGS_COMPACT  4250
+// **************** NanaZip Modification End ****************
+
 #define IDX_SETTINGS_SHOW_DOTS              2501
 #define IDX_SETTINGS_SHOW_REAL_FILE_ICONS   2502
 #define IDX_SETTINGS_SHOW_SYSTEM_MENU       2503

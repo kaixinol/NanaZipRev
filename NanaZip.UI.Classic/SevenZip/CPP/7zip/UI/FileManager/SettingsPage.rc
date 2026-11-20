@@ -23,3 +23,13 @@ IDD_SETTINGS_2  MY_PAGE
 #include "SettingsPage2.rc"
 
 #endif
+
+// **************** NanaZip Modification Start ****************
+// The compact template keeps the same controls in two columns. OptionsDialog
+// picks it only when every localized label fits into the half width.
+#undef yc
+#define yc 178
+
+IDD_SETTINGS_COMPACT  MY_PAGE
+#include "SettingsPageCompact2.rc"
+// **************** NanaZip Modification End ****************

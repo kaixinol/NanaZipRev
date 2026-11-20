@@ -1,0 +1,35 @@
+// The two-column counterpart of SettingsPage2.rc: SettingsPage.rc includes
+// it for IDD_SETTINGS_COMPACT when every localized label fits one column.
+
+#define xc2 116
+#define m2 (m + xc2 + m)
+
+CAPTION "Settings"
+BEGIN
+  CONTROL  "Show "".."" item",      IDX_SETTINGS_SHOW_DOTS,            MY_CHECKBOX, m,  8, xc2, 10
+  CONTROL  "Show real file &icons", IDX_SETTINGS_SHOW_REAL_FILE_ICONS, MY_CHECKBOX, m, 22, xc2, 10
+  CONTROL  "&Full row select",      IDX_SETTINGS_FULL_ROW,             MY_CHECKBOX, m, 36, xc2, 10
+  CONTROL  "Show &grid lines",      IDX_SETTINGS_SHOW_GRID,            MY_CHECKBOX, m, 50, xc2, 10
+  CONTROL  "&Single-click to open an item", IDX_SETTINGS_SINGLE_CLICK, MY_CHECKBOX, m, 64, xc2, 10
+  CONTROL  "&Alternative selection mode", IDX_SETTINGS_ALTERNATIVE_SELECTION, MY_CHECKBOX, m, 78, xc2, 10
+  CONTROL  "Show system &menu",     IDX_SETTINGS_SHOW_SYSTEM_MENU,     MY_CHECKBOX, m, 92, xc2, 10
+  CONTROL  "Use &large memory pages", IDX_SETTINGS_LARGE_PAGES,        MY_CHECKBOX, m, 106, xc2, 10
+
+  CONTROL  "Want ArcHistory",    IDX_SETTINGS_WANT_ARC_HISTORY,       MY_CHECKBOX, m2,  8, xc2, 10
+  CONTROL  "Want PathHistory",   IDX_SETTINGS_WANT_PATH_HISTORY,      MY_CHECKBOX, m2, 22, xc2, 10
+  CONTROL  "Want CopyHistory",   IDX_SETTINGS_WANT_COPY_HISTORY,      MY_CHECKBOX, m2, 36, xc2, 10
+  CONTROL  "Want FolderHistory", IDX_SETTINGS_WANT_FOLDER_HISTORY,    MY_CHECKBOX, m2, 50, xc2, 10
+  CONTROL  "Show human-readable &file sizes", IDX_SETTINGS_SHOW_FILE_SIZE_UNITS, MY_CHECKBOX, m2, 64, xc2, 10
+  CONTROL  "Use Lowercase Hashes", IDX_SETTINGS_LOWERCASE_HASHES,     MY_CHECKBOX, m2, 78, xc2, 10
+  CONTROL  "Enable &vault", IDX_SETTINGS_VAULT_ENABLED, MY_CHECKBOX, m2, 92, xc2, 10
+
+  CONTROL  "&Open the tar inside a single-stream archive", IDX_SETTINGS_TAR_AUTO_OPEN, MY_CHECKBOX, m, 120, xc, 10
+  CONTROL  "&Wrap in a tar for single-stream formats", IDX_SETTINGS_TAR_AUTO_WRAP, MY_CHECKBOX, m, 134, xc, 10
+  CONTROL  "&Buffer the tar in memory", IDX_SETTINGS_TAR_MEMORY_BUFFER, MY_CHECKBOX, m, 148, xc, 10
+
+  LTEXT     "&Theme:",             IDT_SETTINGS_THEME_MODE,            m, 162, xc, 8
+  COMBOBOX                         IDC_SETTINGS_THEME_MODE,            m, 174, xc, 48, MY_COMBO
+END
+
+#undef xc2
+#undef m2
