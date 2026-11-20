@@ -3,6 +3,7 @@
 EXPORTS
 
 K7ModernGetLegacyStringResource
+K7ModernGetLegacyStringResourceLanguage
 K7ModernGetLanguageTag
 K7ModernGetLanguageName
 K7ModernSetLanguageOverride

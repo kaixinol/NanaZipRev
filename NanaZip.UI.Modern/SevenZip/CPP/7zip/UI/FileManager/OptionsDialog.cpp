@@ -29,9 +29,17 @@ using namespace NWindows;
 extern HINSTANCE g_hInstance;
 
 // The compact template keeps the same controls in two 116-DLU columns, so
-// it is usable only when the current language provides every label and no
-// label exceeds one column. The ideal size of a real check box covers the
-// box, the gap and the text, which is the width one column reserves.
+// it is usable only when no localized label exceeds one column. A label that
+// fell back to English uses the template text and always fits, so only the
+// candidates that carry a real non-English translation need measuring.
+static bool IsEnglishFallback(const wchar_t *language)
+{
+  return !language || !*language
+      || ((language[0] == L'e' || language[0] == L'E')
+          && (language[1] == L'n' || language[1] == L'N')
+          && (language[2] == L'\0' || language[2] == L'-'));
+}
+
 static bool SettingsCompactLayoutFits()
 {
   static const UINT kLabelIDs[] = {
@@ -58,25 +66,26 @@ static bool SettingsCompactLayoutFits()
   if (!window)
     return false;
 
+  // Match the dialog template's 8-point font at the current DPI. A fixed
+  // pixel height measures too small when the display is scaled above 100%.
+  const HDC screenDC = ::GetDC(NULL);
+  int fontHeight = -11;
+  if (screenDC)
+  {
+    fontHeight = -::MulDiv(8, ::GetDeviceCaps(screenDC, LOGPIXELSY), 72);
+    ::ReleaseDC(NULL, screenDC);
+  }
+
   const HFONT font = ::CreateFontW(
-      -11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+      fontHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
       DEFAULT_PITCH | FF_DONTCARE, L"MS Shell Dlg");
   if (font)
     ::SendMessageW(window, WM_SETFONT, (WPARAM)font, FALSE);
 
-  int baseUnitsX = LOWORD(::GetDialogBaseUnits());
-  const HDC dc = ::GetDC(window);
-  if (dc)
-  {
-    TEXTMETRICW metric;
-    const HFONT oldFont = (HFONT)::SelectObject(dc, font);
-    if (::GetTextMetricsW(dc, &metric))
-      baseUnitsX = (metric.tmAveCharWidth
-          + ((metric.tmPitchAndFamily & 1) ? 1 : 0)) / 2;
-    ::SelectObject(dc, oldFont);
-    ::ReleaseDC(window, dc);
-  }
+  // The dialog template uses the system font, so its base unit must come from
+  // GetDialogBaseUnits. A bare check box reports a much smaller metric here.
+  const int baseUnitsX = LOWORD(::GetDialogBaseUnits());
 
   // One dialog unit is a quarter of the average character width.
   const int budgetX = 116 * baseUnitsX / 4;
@@ -84,11 +93,21 @@ static bool SettingsCompactLayoutFits()
   bool fits = true;
   for (unsigned i = 0; i < ARRAY_SIZE(kLabelIDs) && fits; i++)
   {
+    const wchar_t *language =
+        ::K7ModernGetLegacyStringResourceLanguage(kLabelIDs[i]);
+    if (!language)
+    {
+      fits = false;
+      break;
+    }
+    if (IsEnglishFallback(language))
+    {
+      continue;
+    }
+
     const wchar_t *s = ::K7ModernGetLegacyStringResource(kLabelIDs[i]);
     if (!s)
     {
-      // A missing resource falls back to the template text, which cannot
-      // be measured before the template exists: keep the single column.
       fits = false;
       break;
     }

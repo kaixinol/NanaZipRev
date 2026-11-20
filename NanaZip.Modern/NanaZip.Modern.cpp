@@ -70,6 +70,8 @@ namespace
 
     static std::mutex g_CachedLanguageStringResourcesMutex;
     static std::map<UINT32, winrt::hstring> g_CachedLanguageStringResources;
+    static std::mutex g_CachedLanguageMutex;
+    static std::map<UINT32, winrt::hstring> g_CachedLanguageMap;
 }
 
 EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResource(
@@ -110,6 +112,48 @@ EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResource(
     auto Iterator = g_CachedLanguageStringResources.emplace(
         ResourceId,
         std::move(Content));
+    return Iterator.first->second.c_str();
+}
+
+EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResourceLanguage(
+    _In_ UINT32 ResourceId)
+{
+    {
+        std::lock_guard Lock(g_CachedLanguageMutex);
+        auto Iterator = g_CachedLanguageMap.find(ResourceId);
+        if (g_CachedLanguageMap.end() != Iterator)
+        {
+            return Iterator->second.c_str();
+        }
+    }
+
+    winrt::ResourceMap MainResourceMap = ::GetMainResourceMap();
+    if (!MainResourceMap)
+    {
+        return nullptr;
+    }
+    winrt::ResourceMap LegacyResourceMap =
+        MainResourceMap.GetSubtree(L"Legacy");
+    if (!LegacyResourceMap)
+    {
+        return nullptr;
+    }
+
+    winrt::hstring ResourceName = L"Resource" + winrt::to_hstring(ResourceId);
+    if (!LegacyResourceMap.HasKey(ResourceName))
+    {
+        return nullptr;
+    }
+
+    // Keep the named resource alive: the candidate view it hands out does
+    // not extend the lifetime of the temporary Lookup would otherwise make.
+    winrt::NamedResource Resource = LegacyResourceMap.Lookup(ResourceName);
+    winrt::hstring Language = Resource.Candidates().GetAt(0)
+        .GetQualifierValue(L"Language");
+    std::lock_guard Lock(g_CachedLanguageMutex);
+    auto Iterator = g_CachedLanguageMap.emplace(
+        ResourceId,
+        std::move(Language));
     return Iterator.first->second.c_str();
 }
 
@@ -259,6 +303,9 @@ EXTERN_C HRESULT WINAPI K7ModernSetLanguageOverride(
     // The cached string resources are resolved with the previous language.
     std::lock_guard Lock(g_CachedLanguageStringResourcesMutex);
     g_CachedLanguageStringResources.clear();
+
+    std::lock_guard LanguageLock(g_CachedLanguageMutex);
+    g_CachedLanguageMap.clear();
 
     return S_OK;
 }

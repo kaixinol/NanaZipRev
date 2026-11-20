@@ -25,6 +25,18 @@ EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResource(
     _In_ UINT32 ResourceId);
 
 /**
+ * @brief Get the language qualifier of the candidate that
+ *        K7ModernGetLegacyStringResource would currently return.
+ * @param ResourceId The legacy string resource ID.
+ * @return The BCP-47 language tag of the resolved candidate, or an empty
+ *         string when the candidate is language neutral. Returns nullptr if
+ *         the resource does not exist.
+ * @remark Use this to tell a genuine translation from a language fallback.
+ */
+EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResourceLanguage(
+    _In_ UINT32 ResourceId);
+
+/**
  * @brief Get the BCP-47 language tag of the specified language which NanaZip
  *        Modern Experience provides.
  * @param Index The index of the language. The index 0 means following the

@@ -74,6 +74,31 @@ EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResource(
     return nullptr;
 }
 
+EXTERN_C LPCWSTR WINAPI K7ModernGetLegacyStringResourceLanguage(
+    _In_ UINT32 ResourceId)
+{
+    using ProcType = decltype(::K7ModernGetLegacyStringResourceLanguage)*;
+
+    static ProcType ProcAddress = reinterpret_cast<ProcType>([]() -> FARPROC
+    {
+        HMODULE ModuleHandle = ::GetNanaZipModernModuleHandle();
+        if (ModuleHandle)
+        {
+            return ::GetProcAddress(
+                ModuleHandle,
+                "K7ModernGetLegacyStringResourceLanguage");
+        }
+        return nullptr;
+    }());
+
+    if (ProcAddress)
+    {
+        return ProcAddress(ResourceId);
+    }
+
+    return nullptr;
+}
+
 EXTERN_C LPCWSTR WINAPI K7ModernGetLanguageTag(
     _In_ UINT32 Index)
 {
