@@ -651,7 +651,8 @@ bool CCompressDialog::OnButtonClicked(unsigned buttonID, HWND buttonHWND)
       const CArcInfoEx &ai = Get_ArcInfoEx();
       const bool enabled = IsButtonCheckedBool(IDX_COMPRESS_FAST)
           && (ai.Is_7z() || ai.Is_Zip());
-      EnableItem(IDT_COMPRESS_FAST_EXTS, enabled);
+      // Keep enabled: embossed disabled text is a classic Win32 look,
+      // most conspicuous on dark backgrounds.
       EnableItem(IDE_COMPRESS_FAST_EXTS, enabled);
       return true;
     }
@@ -803,13 +804,14 @@ void CCompressDialog::FormatChanged(bool isChanged)
   const bool encrypt = fi.Encrypt_();
   EnableItem(IDG_COMPRESS_ENCRYPTION, encrypt);
 
-  EnableItem(IDT_PASSWORD_ENTER, encrypt);
-  EnableItem(IDT_PASSWORD_REENTER, encrypt);
+  // **************** NanaZip Modification Start ****************
+  // Keep the labels enabled: embossed disabled text is a classic Win32
+  // look, most conspicuous on dark backgrounds.
+  // **************** NanaZip Modification End ****************
   EnableItem(IDE_COMPRESS_PASSWORD1, encrypt);
   EnableItem(IDE_COMPRESS_PASSWORD2, encrypt);
   EnableItem(IDX_PASSWORD_SHOW, encrypt);
 
-  EnableItem(IDT_COMPRESS_ENCRYPTION_METHOD, encrypt);
   EnableItem(IDC_COMPRESS_ENCRYPTION_METHOD, encrypt);
   EnableItem(IDX_COMPRESS_ENCRYPT_FILE_NAMES, fi.EncryptFileNames_());
 
@@ -820,7 +822,7 @@ void CCompressDialog::FormatChanged(bool isChanged)
     const bool fastExtsEnabled = fastIsAllowed
         && IsButtonCheckedBool(IDX_COMPRESS_FAST);
     EnableItem(IDX_COMPRESS_FAST, fastIsAllowed);
-    EnableItem(IDT_COMPRESS_FAST_EXTS, fastExtsEnabled);
+    // Leave the static label enabled: see the IDX_COMPRESS_FAST case above.
     EnableItem(IDE_COMPRESS_FAST_EXTS, fastExtsEnabled);
   }
   // **************** NanaZip Modification End ****************
