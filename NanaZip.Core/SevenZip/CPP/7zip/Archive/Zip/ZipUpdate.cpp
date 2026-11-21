@@ -31,7 +31,13 @@
 
 #include "../../Compress/CopyCoder.h"
 // #include "../../Compress/ZstdEncoderProps.h"
+// **************** NanaZip Modification Start ****************
+#include "../../Compress/DeflateEncoder.h"
+// **************** NanaZip Modification End ****************
 
+// **************** NanaZip Modification Start ****************
+#include "../Common/FastArchive.h"
+// **************** NanaZip Modification End ****************
 #include "ZipAddCommon.h"
 #include "ZipOut.h"
 #include "ZipUpdate.h"
@@ -218,12 +224,18 @@ struct CThreadInfo
   CMyComPtr<ISequentialInStream> InStream;
 
   CAddCommon Coder;
+  // **************** NanaZip Modification Start ****************
+  CAddCommon StoreCoder;
+  // **************** NanaZip Modification End ****************
   HRESULT Result;
   CCompressingResult CompressingResult;
 
   bool IsFree;
   bool InSeqMode;
   bool OutSeqMode;
+  // **************** NanaZip Modification Start ****************
+  bool StoreOnly;
+  // **************** NanaZip Modification End ****************
   bool ExpectedDataSize_IsConfirmed;
 
   UInt32 UpdateIndex;
@@ -238,14 +250,24 @@ struct CThreadInfo
       IsFree(true),
       InSeqMode(false),
       OutSeqMode(false),
+      // **************** NanaZip Modification Start ****************
+      StoreOnly(false),
+      // **************** NanaZip Modification End ****************
       ExpectedDataSize_IsConfirmed(false),
       FileTime(0),
       ExpectedDataSize((UInt64)(Int64)-1)
   {}
 
-  void SetOptions(const CCompressionMethodMode &options)
+  void SetOptions(const CCompressionMethodMode &options,
+      // **************** NanaZip Modification Start ****************
+      const CCompressionMethodMode &storeOptions
+      // **************** NanaZip Modification End ****************
+      )
   {
     Coder.SetOptions(options);
+    // **************** NanaZip Modification Start ****************
+    StoreCoder.SetOptions(storeOptions);
+    // **************** NanaZip Modification End ****************
   }
   
   HRESULT CreateEvents()
@@ -294,7 +316,10 @@ void CThreadInfo::WaitAndCode()
     if (ExitThread)
       return;
 
-    Result = Coder.Compress(
+    // **************** NanaZip Modification Start ****************
+    CAddCommon &coder = StoreOnly ? StoreCoder : Coder;
+    // **************** NanaZip Modification End ****************
+    Result = coder.Compress(
         EXTERNAL_CODECS_LOC_VARS
         InStream, OutStream,
         InSeqMode, OutSeqMode, FileTime, ExpectedDataSize,
@@ -329,11 +354,18 @@ struct CMemBlocks2: public CMemLockBlocks
 {
   bool Skip;
   bool InSeqMode;
+  // **************** NanaZip Modification Start ****************
+  bool StoreOnly;
+  // **************** NanaZip Modification End ****************
   bool PreDescriptorMode;
   bool Finished;
   CCompressingResult CompressingResult;
   
-  CMemBlocks2(): Skip(false), InSeqMode(false), PreDescriptorMode(false), Finished(false),
+  CMemBlocks2(): Skip(false), InSeqMode(false),
+    // **************** NanaZip Modification Start ****************
+    StoreOnly(false),
+    // **************** NanaZip Modification End ****************
+    PreDescriptorMode(false), Finished(false),
     CompressingResult() {}
 };
 
@@ -637,6 +669,61 @@ static HRESULT ReportArcProps(IArchiveUpdateCallbackArcProp *reportArcProp,
 */
 
 
+// **************** NanaZip Modification Start ****************
+/* Fast archiving: store already compressed files without compression. */
+
+static HRESULT FastArchive_DetectStoreOnly(
+    CObjectVector<CUpdateItem> &updateItems,
+    const CCompressionMethodMode &options,
+    IArchiveUpdateCallbackFile *opCallback)
+{
+  CMyComPtr2_Create<ICompressCoder,
+      NCompress::NDeflate::NEncoder::CCOMCoder> deflate;
+  {
+    CMethodProps props;
+    props.AddProp_Level(1);
+    RINOK(props.SetCoderProps(deflate.ClsPtr(), NULL))
+  }
+
+  FOR_VECTOR (i, updateItems)
+  {
+    CUpdateItem &ui = updateItems[i];
+    if (!ui.NewData || ui.IsDir
+        || ui.Size == (UInt64)(Int64)-1
+        || ui.Size < NFastArchive::kMinSize)
+      continue;
+
+    bool isStore = NFastArchive::IsStoreExtension(
+        GetUnicodeString(ui.Name), options.FastArchiveExts,
+        options.FastArchiveExtsDefined);
+    if (!isStore)
+    {
+      CMyComPtr<ISequentialInStream> seqStream;
+      if (opCallback->GetStream2((UInt32)i, &seqStream,
+          NUpdateNotifyOp::kAnalyze) != S_OK
+          || !seqStream)
+        continue;
+
+      CMyComPtr<IInStream> inStream;
+      {
+        IInStream *spec = NULL;
+        if (seqStream->QueryInterface(IID_IInStream, (void **)&spec) != S_OK)
+          continue;
+        inStream.Attach(spec);
+      }
+
+      if (NFastArchive::CheckContent(inStream, ui.Size,
+          deflate.Interface(), isStore) != S_OK)
+        continue;
+    }
+
+    ui.StoreOnly = isStore;
+  }
+  return S_OK;
+}
+// **************** NanaZip Modification End ****************
+
+
 static HRESULT Update2St(
     DECL_EXTERNAL_CODECS_LOC_VARS
     COutArchive &archive,
@@ -657,6 +744,18 @@ static HRESULT Update2St(
 
   CAddCommon compressor;
   compressor.SetOptions(*options);
+  // **************** NanaZip Modification Start ****************
+  CCompressionMethodMode storeOptions;
+  CAddCommon storeCompressor;
+  const bool storeModeDefined = options->FastArchiving;
+  if (storeModeDefined)
+  {
+    storeOptions = *options;
+    storeOptions.MethodSequence.Clear();
+    storeOptions.MethodSequence.Add(NFileHeader::NCompressionMethod::kStore);
+    storeCompressor.SetOptions(storeOptions);
+  }
+  // **************** NanaZip Modification End ****************
   
   CObjectVector<CItemOut> items;
   UInt64 unpackSizeTotal = 0, packSizeTotal = 0;
@@ -716,17 +815,26 @@ static HRESULT Update2St(
         UpdatePropsFromStream(updateOptions, ui, fileInStream, updateCallback, totalComplexity);
 
         CCompressingResult compressingResult;
+        // **************** NanaZip Modification Start ****************
+        /* Zip cannot use Store with a data descriptor, so the decision is
+           ignored for non-seekable input with ZipCrypto. */
+        const bool storeOnly = storeModeDefined && ui.StoreOnly
+            && !(inSeqMode && options->Password_Defined && !options->IsAesMode);
+        const CCompressionMethodMode &itemOptions =
+            storeOnly ? storeOptions : *options;
+        CAddCommon &cmp = storeOnly ? storeCompressor : compressor;
+        // **************** NanaZip Modification End ****************
         
-        RINOK(compressor.Set_Pre_CompressionResult(
+        RINOK(cmp.Set_Pre_CompressionResult(
             inSeqMode, outSeqMode,
             ui.Size,
             compressingResult))
 
-        SetFileHeader(*options, ui, compressingResult.DescriptorMode, item);
+        SetFileHeader(itemOptions, ui, compressingResult.DescriptorMode, item);
 
         // file Size can be 64-bit !!!
 
-        SetItemInfoFromCompressingResult(compressingResult, options->IsRealAesMode(), options->AesKeyMode, item);
+        SetItemInfoFromCompressingResult(compressingResult, itemOptions.IsRealAesMode(), itemOptions.AesKeyMode, item);
 
         RINOK(archive.SetRestrictionFromCurrent())
         archive.WriteLocalHeader(item);
@@ -734,7 +842,7 @@ static HRESULT Update2St(
         CMyComPtr<IOutStream> outStream;
         archive.CreateStreamForCompressing(outStream);
         
-        RINOK(compressor.Compress(
+        RINOK(cmp.Compress(
             EXTERNAL_CODECS_LOC_VARS
             fileInStream, outStream,
             inSeqMode, outSeqMode,
@@ -745,7 +853,7 @@ static HRESULT Update2St(
         if (item.HasDescriptor() != compressingResult.DescriptorMode)
           return E_FAIL;
 
-        SetItemInfoFromCompressingResult(compressingResult, options->IsRealAesMode(), options->AesKeyMode, item);
+        SetItemInfoFromCompressingResult(compressingResult, itemOptions.IsRealAesMode(), itemOptions.AesKeyMode, item);
 
         archive.WriteLocalHeader_Replace(item);
        }
@@ -995,7 +1103,15 @@ static HRESULT Update2(
 
   CAddCommon compressor;
   compressor.SetOptions(options2);
-  
+
+  // **************** NanaZip Modification Start ****************
+  // ---------- Fast archiving: detect already compressed files ----------
+  if (options.FastArchiving && opCallback && !outSeqMode)
+  {
+    RINOK(FastArchive_DetectStoreOnly(updateItems, options2, opCallback))
+  }
+  // **************** NanaZip Modification End ****************
+
   complexity = 0;
   
   const Byte method = options.MethodSequence.FrontItem();
@@ -1247,6 +1363,19 @@ static HRESULT Update2(
   if (numThreads < 1)
     numThreads = 1;
 
+  // **************** NanaZip Modification Start ****************
+  CCompressionMethodMode storeOptions;
+  CAddCommon storeCompressor;
+  const bool storeModeDefined = options.FastArchiving;
+  if (storeModeDefined)
+  {
+    storeOptions = options2;
+    storeOptions.MethodSequence.Clear();
+    storeOptions.MethodSequence.Add(NFileHeader::NCompressionMethod::kStore);
+    storeCompressor.SetOptions(storeOptions);
+  }
+  // **************** NanaZip Modification End ****************
+
   CObjectVector<CItemOut> items;
 
   CMtProgressMixer *mtProgressMixerSpec = new CMtProgressMixer;
@@ -1286,7 +1415,9 @@ static HRESULT Update2(
     {
       CThreadInfo &threadInfo = threads.Threads[i];
       threadInfo.ThreadIndex = i;
-      threadInfo.SetOptions(options2);
+      // **************** NanaZip Modification Start ****************
+      threadInfo.SetOptions(options2, storeOptions);
+      // **************** NanaZip Modification End ****************
       #ifdef Z7_EXTERNAL_CODECS
       threadInfo._externalCodecs = _externalCodecs;
       #endif
@@ -1390,6 +1521,10 @@ static HRESULT Update2(
             inSeqMode = (inStream2 == NULL);
           }
           memRef2.InSeqMode = inSeqMode;
+          // **************** NanaZip Modification Start ****************
+          memRef2.StoreOnly = storeModeDefined && ui.StoreOnly
+              && !(inSeqMode && options2.Password_Defined && !options2.IsAesMode);
+          // **************** NanaZip Modification End ****************
 
           // !!!!! we must release ref before sending event
           // BUG was here in v4.43 and v4.44. It could change ref counter in two threads in same time
@@ -1401,6 +1536,9 @@ static HRESULT Update2(
           threadInfo.UpdateIndex = mtItemIndex - 1;
           threadInfo.InSeqMode = inSeqMode;
           threadInfo.OutSeqMode = outSeqMode;
+          // **************** NanaZip Modification Start ****************
+          threadInfo.StoreOnly = memRef2.StoreOnly;
+          // **************** NanaZip Modification End ****************
           threadInfo.FileTime = ui.Time; // FileTime is used for ZipCrypto only in seqMode
           threadInfo.ExpectedDataSize = ui.Size;
           threadInfo.ExpectedDataSize_IsConfirmed = ui.Size_WasSetFromStream;
@@ -1496,15 +1634,20 @@ static HRESULT Update2(
             // thread was started before for that item already, and memRef.SeqMode was set
 
             CCompressingResult compressingResult;
-            RINOK(compressor.Set_Pre_CompressionResult(
+            // **************** NanaZip Modification Start ****************
+            CAddCommon &cmp = memRef.StoreOnly ? storeCompressor : compressor;
+            const CCompressionMethodMode &itemOptions =
+                memRef.StoreOnly ? storeOptions : options;
+            // **************** NanaZip Modification End ****************
+            RINOK(cmp.Set_Pre_CompressionResult(
                 memRef.InSeqMode, outSeqMode,
                 ui.Size,
                 compressingResult))
 
             memRef.PreDescriptorMode = compressingResult.DescriptorMode;
-            SetFileHeader(options, ui, compressingResult.DescriptorMode, item);
+            SetFileHeader(itemOptions, ui, compressingResult.DescriptorMode, item);
 
-            SetItemInfoFromCompressingResult(compressingResult, options.IsRealAesMode(), options.AesKeyMode, item);
+            SetItemInfoFromCompressingResult(compressingResult, itemOptions.IsRealAesMode(), itemOptions.AesKeyMode, item);
 
             // file Size can be 64-bit !!!
             RINOK(archive.SetRestrictionFromCurrent())

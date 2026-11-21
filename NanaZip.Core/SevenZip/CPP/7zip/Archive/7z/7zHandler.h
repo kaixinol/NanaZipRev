@@ -56,6 +56,11 @@ public:
   bool _useMultiThreadMixer;
   bool _removeSfxBlock;
   // bool _volumeMode;
+  // **************** NanaZip Modification Start ****************
+  bool _fastArchiving;
+  bool _fastArchiveExtsDefined;
+  UStringVector _fastArchiveExts;
+  // **************** NanaZip Modification End ****************
 
   UInt32 _decoderCompatibilityVersion;
   CUIntVector _enabledFilters;

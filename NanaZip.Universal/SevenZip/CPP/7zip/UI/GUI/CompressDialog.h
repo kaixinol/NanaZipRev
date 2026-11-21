@@ -55,6 +55,11 @@ namespace NCompressDialog
     bool SFXMode;
     bool OpenShareForWrite;
     bool DeleteAfterCompressing;
+    // **************** NanaZip Modification Start ****************
+    bool FastArchiving;
+    bool FastArchivingExtsDefined;
+    UString FastArchivingExts;
+    // **************** NanaZip Modification End ****************
     
     CBoolPair SymLinks;
     CBoolPair HardLinks;
@@ -88,6 +93,10 @@ namespace NCompressDialog
         SFXMode(false),
         OpenShareForWrite(false),
         DeleteAfterCompressing(false),
+        // **************** NanaZip Modification Start ****************
+        FastArchiving(false),
+        FastArchivingExtsDefined(false),
+        // **************** NanaZip Modification End ****************
         FormatIndex(-1)
     {
       Level = Order = (UInt32)(Int32)-1;
@@ -393,7 +402,10 @@ public:
 
   INT_PTR Create(HWND wndParent = NULL)
   {
-    BIG_DIALOG_SIZE(400, 320);
+    // **************** NanaZip Modification Start ****************
+    // BIG_DIALOG_SIZE(400, 320);
+    BIG_DIALOG_SIZE(400, 384);
+    // **************** NanaZip Modification End ****************
     return CModalDialog::Create(SIZED_DIALOG(IDD_COMPRESS), wndParent);
   }
 

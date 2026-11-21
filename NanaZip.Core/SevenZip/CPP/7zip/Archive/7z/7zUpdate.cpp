@@ -3,6 +3,9 @@
 #include "StdAfx.h"
 
 #include "../../../../C/CpuArch.h"
+// **************** NanaZip Modification Start ****************
+#include "../../../../C/7zCrc.h"
+// **************** NanaZip Modification End ****************
 
 #include "../../../Common/MyLinux.h"
 #include "../../../Common/StringToInt.h"
@@ -11,9 +14,19 @@
 #include "../../Common/CreateCoder.h"
 #include "../../Common/LimitedStreams.h"
 #include "../../Common/ProgressUtils.h"
+// **************** NanaZip Modification Start ****************
+#include "../../Common/StreamObjects.h"
+#include "../../Common/StreamUtils.h"
+// **************** NanaZip Modification End ****************
 
 #include "../../Compress/CopyCoder.h"
+// **************** NanaZip Modification Start ****************
+#include "../../Compress/DeflateEncoder.h"
+// **************** NanaZip Modification End ****************
 
+// **************** NanaZip Modification Start ****************
+#include "../Common/FastArchive.h"
+// **************** NanaZip Modification End ****************
 #include "../Common/ItemNameUtils.h"
 
 #include "7zDecode.h"
@@ -423,17 +436,108 @@ static BoolInt ParseFile(const Byte *buf, size_t size, CFilterMode *filterMode)
 }
 
 
+// **************** NanaZip Modification Start ****************
+static const size_t kFastArchive_FingerprintSize = 1 << 16;
+
+static HRESULT FastArchive_CheckFile(IArchiveUpdateCallbackFile *callback,
+    UInt32 index, const UString &name, UInt64 fileSize,
+    const UStringVector &userExts, bool userExtsDefined,
+    ICompressCoder *deflate, bool &isStore, UInt32 &crcHead, UInt32 &crcTail)
+{
+  isStore = false;
+  crcHead = 0;
+  crcTail = 0;
+
+  if (!callback || !deflate
+      || fileSize == (UInt64)(Int64)-1
+      || fileSize < NFastArchive::kMinSize)
+    return S_OK;
+
+  CMyComPtr<ISequentialInStream> seqStream;
+  if (callback->GetStream2(index, &seqStream, NUpdateNotifyOp::kAnalyze) != S_OK
+      || !seqStream)
+    return S_OK;
+
+  CMyComPtr<IInStream> inStream;
+  {
+    IInStream *spec = NULL;
+    if (seqStream->QueryInterface(IID_IInStream, (void **)&spec) != S_OK)
+      return S_OK;
+    inStream.Attach(spec);
+  }
+
+  bool store = NFastArchive::IsStoreExtension(name, userExts, userExtsDefined);
+  if (!store)
+  {
+    if (NFastArchive::CheckContent(inStream, fileSize, deflate, store) != S_OK)
+      return S_OK;
+  }
+  if (!store)
+    return S_OK;
+
+  CByteBuffer buf;
+  buf.Alloc(kFastArchive_FingerprintSize);
+  {
+    size_t size = kFastArchive_FingerprintSize;
+    if (InStream_SeekSet(inStream, 0) != S_OK
+        || ReadStream(inStream, buf, &size) != S_OK
+        || size != kFastArchive_FingerprintSize)
+      return S_OK;
+    crcHead = CrcCalc(buf, size);
+  }
+  {
+    const UInt64 offset = fileSize - kFastArchive_FingerprintSize;
+    size_t size = kFastArchive_FingerprintSize;
+    if (InStream_SeekSet(inStream, offset) != S_OK
+        || ReadStream(inStream, buf, &size) != S_OK
+        || size != kFastArchive_FingerprintSize)
+      return S_OK;
+    crcTail = CrcCalc(buf, size);
+  }
+
+  isStore = true;
+  return S_OK;
+}
+
+struct CFastArchiveItem
+{
+  unsigned Index;
+  UInt64 Size;
+  UInt32 CrcHead;
+  UInt32 CrcTail;
+};
+
+static int CompareFastArchiveItems(const CFastArchiveItem *p1,
+    const CFastArchiveItem *p2, void * /* param */)
+{
+  if (p1->Size != p2->Size)
+    return p1->Size < p2->Size ? -1 : 1;
+  if (p1->CrcHead != p2->CrcHead)
+    return p1->CrcHead < p2->CrcHead ? -1 : 1;
+  if (p1->CrcTail != p2->CrcTail)
+    return p1->CrcTail < p2->CrcTail ? -1 : 1;
+  return 0;
+}
+// **************** NanaZip Modification End ****************
+
+
 
 
 struct CFilterMode2: public CFilterMode
 {
   bool Encrypted;
+  // **************** NanaZip Modification Start ****************
+  bool StoreOnly;
+  // **************** NanaZip Modification End ****************
   unsigned GroupIndex;
   
   void Construct()
   {
     ClearFilterMode();
     Encrypted = false;
+    // **************** NanaZip Modification Start ****************
+    StoreOnly = false;
+    // **************** NanaZip Modification End ****************
   }
 
   int Compare(const CFilterMode2 &m) const
@@ -445,6 +549,11 @@ struct CFilterMode2: public CFilterMode
     }
     else if (!m.Encrypted)
       return 1;
+
+    // **************** NanaZip Modification Start ****************
+    if (StoreOnly != m.StoreOnly)
+      return StoreOnly ? 1 : -1;
+    // **************** NanaZip Modification End ****************
     
     const UInt32 id1 = Id;
     const UInt32 id2 = m.Id;
@@ -483,7 +592,11 @@ struct CFilterMode2: public CFilterMode
     return Id == m.Id
         && Delta == m.Delta
         && Offset == m.Offset
-        && Encrypted == m.Encrypted;
+        && Encrypted == m.Encrypted
+        // **************** NanaZip Modification Start ****************
+        && StoreOnly == m.StoreOnly
+        // **************** NanaZip Modification End ****************
+        ;
   }
 };
 
@@ -2136,6 +2249,72 @@ HRESULT Update(
       }
     }
 
+    // **************** NanaZip Modification Start ****************
+    // ---------- Fast archiving: detect already compressed files ----------
+
+    CBoolVector storeOnlyFlags;
+    if (options.FastArchiving && opCallback)
+    {
+      storeOnlyFlags.ClearAndSetSize(updateItems.Size());
+      FOR_VECTOR (i, storeOnlyFlags)
+        storeOnlyFlags[i] = false;
+      CRecordVector<CFastArchiveItem> fastItems;
+
+      CMyComPtr2_Create<ICompressCoder,
+          NCompress::NDeflate::NEncoder::CCOMCoder> deflateCoder;
+      {
+        CMethodProps props;
+        props.AddProp_Level(1);
+        RINOK(props.SetCoderProps(deflateCoder.ClsPtr(), NULL))
+      }
+
+      FOR_VECTOR (i, updateItems)
+      {
+        const CUpdateItem &ui = updateItems[i];
+        if (!ui.NewData || !ui.HasStream())
+          continue;
+
+        bool isStore = false;
+        UInt32 crcHead = 0;
+        UInt32 crcTail = 0;
+        RINOK(FastArchive_CheckFile(opCallback, i, ui.Name, ui.Size,
+            options.FastArchiveExts, options.FastArchiveExtsDefined,
+            deflateCoder.Interface(), isStore, crcHead, crcTail))
+        if (!isStore)
+          continue;
+
+        storeOnlyFlags[i] = true;
+        CFastArchiveItem item;
+        item.Index = i;
+        item.Size = ui.Size;
+        item.CrcHead = crcHead;
+        item.CrcTail = crcTail;
+        fastItems.Add(item);
+      }
+
+      /* A solid block deduplicates identical files across the whole group,
+         but the Copy coder does not. So a Store decision is cancelled when
+         the same content appears several times. */
+      const bool isSolid = (numSolidFiles > 1 && options.NumSolidBytes != 0);
+      if (isSolid && fastItems.Size() > 1)
+      {
+        fastItems.Sort(CompareFastArchiveItems, NULL);
+        unsigned i = 0;
+        while (i < fastItems.Size())
+        {
+          unsigned j = i + 1;
+          while (j < fastItems.Size() &&
+              CompareFastArchiveItems(&fastItems[i], &fastItems[j], NULL) == 0)
+            j++;
+          if (j - i > 1)
+            for (unsigned k = i; k < j; k++)
+              storeOnlyFlags[fastItems[k].Index] = false;
+          i = j;
+        }
+      }
+    }
+    // **************** NanaZip Modification End ****************
+
     // ---------- Split files to groups ----------
 
     const CCompressionMethodMode &method = *options.Method;
@@ -2148,7 +2327,12 @@ HRESULT Update(
 
       CFilterMode2 fm;
       fm.Construct();
-      if (useFilters)
+      // **************** NanaZip Modification Start ****************
+      if (!storeOnlyFlags.IsEmpty() && storeOnlyFlags[i])
+        fm.StoreOnly = true;
+      // if (useFilters)
+      if (useFilters && !fm.StoreOnly)
+      // **************** NanaZip Modification End ****************
       {
         // analysis.ATime_Defined = false;
         RINOK(analysis.GetFilterGroup(i, ui, fm))
@@ -2321,6 +2505,21 @@ HRESULT Update(
     const CFilterMode2 &filterMode = filters[groupIndex];
 
     CCompressionMethodMode method = *options.Method;
+    // **************** NanaZip Modification Start ****************
+    if (filterMode.StoreOnly)
+    {
+      /* The whole group is stored without compression. Filters must not be
+         applied, because the Copy coder has no filter chain. */
+      method.Methods.Clear();
+      method.Bonds.Clear();
+      method.Filter_was_Inserted = false;
+      method.DefaultMethod_was_Inserted = false;
+      CMethodFull &copyMethod = method.Methods.AddNew();
+      copyMethod.Id = k_Copy;
+      copyMethod.NumStreams = 1;
+    }
+    else
+    // **************** NanaZip Modification End ****************
     {
       const HRESULT res = MakeExeMethod(method, filterMode,
         // bcj2_IsAllowed:

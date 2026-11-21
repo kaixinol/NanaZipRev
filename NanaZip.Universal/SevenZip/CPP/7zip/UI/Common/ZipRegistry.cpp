@@ -245,6 +245,10 @@ static LPCTSTR const kNumThreads = TEXT("NumThreads");
 static LPCWSTR const kMethod = L"Method";
 static LPCWSTR const kOptions = L"Options";
 static LPCWSTR const kEncryptionMethod = L"EncryptionMethod";
+// **************** NanaZip Modification Start ****************
+static LPCWSTR const kFastArchiving = L"FastArchiving";
+static LPCWSTR const kFastArchivingExts = L"FastArchivingExts";
+// **************** NanaZip Modification End ****************
 
 static LPCTSTR const kNtSecur = TEXT("Security");
 static LPCTSTR const kAltStreams = TEXT("AltStreams");
@@ -300,6 +304,18 @@ void CInfo::Save() const
   key.RecurseDeleteKey(kArcHistory);
   key.SetValue_Strings(kArcHistory, ArcPaths);
 
+  // **************** NanaZip Modification Start ****************
+  if (FastArchivingExtsDefined)
+  {
+    UStringVector exts = FastArchivingExts;
+    if (exts.IsEmpty())
+      exts.Add(UString("none"));
+    key.SetValue_Strings(kFastArchivingExts, exts);
+  }
+  else
+    key.DeleteValue(kFastArchivingExts);
+  // **************** NanaZip Modification End ****************
+
   key.RecurseDeleteKey(kOptionsKeyName);
   {
     CKey optionsKey;
@@ -314,6 +330,10 @@ void CInfo::Save() const
       SetRegString(fk, kOptions, fo.Options);
       SetRegString(fk, kEncryptionMethod, fo.EncryptionMethod);
       SetRegString(fk, kMemUse, fo.MemUse);
+      // **************** NanaZip Modification Start ****************
+      if (fo.FastArchiving)
+        fk.SetValue(kFastArchiving, true);
+      // **************** NanaZip Modification End ****************
 
       Key_Set_UInt32(fk, kLevel, fo.Level);
       Key_Set_UInt32(fk, kDictionary, fo.Dictionary);
@@ -335,6 +355,10 @@ void CInfo::Load()
 {
   ArcPaths.Clear();
   Formats.Clear();
+  // **************** NanaZip Modification Start ****************
+  FastArchivingExtsDefined = false;
+  FastArchivingExts.Clear();
+  // **************** NanaZip Modification End ****************
 
   Level = 5;
   ArcType = L"7z";
@@ -354,6 +378,18 @@ void CInfo::Load()
   Key_Get_BoolPair(key, kPreserveATime, PreserveATime);
 
   key.GetValue_Strings(kArcHistory, ArcPaths);
+
+  // **************** NanaZip Modification Start ****************
+  {
+    UStringVector exts;
+    if (key.GetValue_Strings(kFastArchivingExts, exts) == ERROR_SUCCESS)
+    {
+      FastArchivingExtsDefined = true;
+      if (!(exts.Size() == 1 && exts[0].IsEqualTo_Ascii_NoCase("none")))
+        FastArchivingExts = exts;
+    }
+  }
+  // **************** NanaZip Modification End ****************
   
   {
     CKey optionsKey;
@@ -372,6 +408,9 @@ void CInfo::Load()
           GetRegString(fk, kOptions, fo.Options);
           GetRegString(fk, kEncryptionMethod, fo.EncryptionMethod);
           GetRegString(fk, kMemUse, fo.MemUse);
+          // **************** NanaZip Modification Start ****************
+          fk.GetValue_bool_IfOk(kFastArchiving, fo.FastArchiving);
+          // **************** NanaZip Modification End ****************
 
           Key_Get_UInt32(fk, kLevel, fo.Level);
           Key_Get_UInt32(fk, kDictionary, fo.Dictionary);

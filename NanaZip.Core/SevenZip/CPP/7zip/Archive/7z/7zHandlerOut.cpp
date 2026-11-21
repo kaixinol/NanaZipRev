@@ -6,6 +6,9 @@
 #include "../../../Common/StringToInt.h"
 #include "../../../Common/Wildcard.h"
 
+// **************** NanaZip Modification Start ****************
+#include "../Common/FastArchive.h"
+// **************** NanaZip Modification End ****************
 #include "../Common/ItemNameUtils.h"
 #include "../Common/ParseProperties.h"
 
@@ -780,6 +783,11 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
   options.UseFilters = (level != 0 && _autoFilter && !methodMode.Filter_was_Inserted);
   options.MaxFilter = (level >= 8);
   options.AnalysisLevel = GetAnalysisLevel();
+  // **************** NanaZip Modification Start ****************
+  options.FastArchiving = (level != 0 && _fastArchiving);
+  options.FastArchiveExts = _fastArchiveExts;
+  options.FastArchiveExtsDefined = _fastArchiveExtsDefined;
+  // **************** NanaZip Modification End ****************
 
   options.SetFilterSupporting_ver_enabled_disabled(
       _decoderCompatibilityVersion,
@@ -867,6 +875,12 @@ void COutHandler::InitProps7z()
   _useMultiThreadMixer = true;
 
   // _volumeMode = false;
+
+  // **************** NanaZip Modification Start ****************
+  _fastArchiving = false;
+  _fastArchiveExtsDefined = false;
+  _fastArchiveExts.Clear();
+  // **************** NanaZip Modification End ****************
 
   InitSolid();
   _useTypeSorting = false;
@@ -982,7 +996,6 @@ static const C_Id_Name_pair g_filter_pairs[] =
   { k_SPARC, "SPARC" }
 };
 
-
 HRESULT COutHandler::SetProperty(const wchar_t *nameSpec, const PROPVARIANT &value)
 {
   UString name = nameSpec;
@@ -1006,6 +1019,32 @@ HRESULT COutHandler::SetProperty(const wchar_t *nameSpec, const PROPVARIANT &val
   if (index == 0)
   {
     if (name.IsEqualTo("rsfx")) return PROPVARIANT_to_bool(value, _removeSfxBlock);
+    // **************** NanaZip Modification Start ****************
+    if (name.IsEqualTo("fast"))
+      return PROPVARIANT_to_bool(value, _fastArchiving);
+    if (name.IsEqualTo("fastx"))
+    {
+      UString s;
+      switch (value.vt)
+      {
+        case VT_EMPTY: break;
+        case VT_BSTR:
+          if (value.bstrVal)
+            s = value.bstrVal;
+          break;
+        case VT_UI4: s.Add_UInt32(value.ulVal); break;
+        case VT_UI8: s.Add_UInt64(value.uhVal.QuadPart); break;
+        default: return E_INVALIDARG;
+      }
+      UStringVector exts;
+      if (!s.IsEqualTo_Ascii_NoCase("none")
+          && !NFastArchive::ParseExtensions(s, exts))
+        return E_INVALIDARG;
+      _fastArchiveExtsDefined = true;
+      _fastArchiveExts = exts;
+      return S_OK;
+    }
+    // **************** NanaZip Modification End ****************
     if (name.IsEqualTo("hc")) return PROPVARIANT_to_bool(value, _compressHeaders);
     // if (name.IsEqualToNoCase(L"HS")) return PROPVARIANT_to_bool(value, _useParents);
     

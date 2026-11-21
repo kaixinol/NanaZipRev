@@ -116,6 +116,17 @@ static const UInt32 kZstd_MAX_DictSize_Chain = (UInt32)1 << kMaxDictChain;
 
 static LPCSTR const kExeExt = ".exe";
 
+// **************** NanaZip Modification Start ****************
+/* Keep this list in sync with IsStoreExtension() in
+   Archive/Common/FastArchive.h. */
+static LPCSTR const kFastArchiveDefaultExts =
+  "mp4, m4v, mov, 3gp, 3g2, mkv, webm, avi, wmv, flv, f4v, mpg, mpeg, "
+  "mpe, m2ts, mts, vob, rm, rmvb, asf, ogv, mp3, aac, m4a, flac, ogg, "
+  "oga, opus, wma, ape, wv, tta, dts, ac3, mka, amr, jpg, jpeg, jpe, "
+  "jfif, jp2, jpx, png, webp, gif, avif, heic, heif, gz, tgz, xz, txz, "
+  "bz2, tbz, tbz2, zst, zstd, lz4, lzma, z, lz";
+// **************** NanaZip Modification End ****************
+
 static const UInt32 g_Levels[] =
 {
   IDS_METHOD_STORE,
@@ -507,6 +518,25 @@ bool CCompressDialog::OnInit()
   m_RegistryInfo.Load();
   CheckButton(IDX_PASSWORD_SHOW, m_RegistryInfo.ShowPassword);
   CheckButton(IDX_COMPRESS_ENCRYPT_FILE_NAMES, m_RegistryInfo.EncryptHeaders);
+
+  // **************** NanaZip Modification Start ****************
+  {
+    UString s;
+    if (m_RegistryInfo.FastArchivingExtsDefined)
+    {
+      const UStringVector &saved = m_RegistryInfo.FastArchivingExts;
+      FOR_VECTOR (i, saved)
+      {
+        if (i != 0)
+          s += L", ";
+        s += saved[i];
+      }
+    }
+    if (s.IsEmpty())
+      s = UString(kFastArchiveDefaultExts);
+    SetItemText(IDE_COMPRESS_FAST_EXTS, s);
+  }
+  // **************** NanaZip Modification End ****************
   
   UpdatePasswordControl();
 
@@ -615,6 +645,17 @@ bool CCompressDialog::OnButtonClicked(unsigned buttonID, HWND buttonHWND)
       UpdatePasswordControl();
       return true;
     }
+    // **************** NanaZip Modification Start ****************
+    case IDX_COMPRESS_FAST:
+    {
+      const CArcInfoEx &ai = Get_ArcInfoEx();
+      const bool enabled = IsButtonCheckedBool(IDX_COMPRESS_FAST)
+          && (ai.Is_7z() || ai.Is_Zip());
+      EnableItem(IDT_COMPRESS_FAST_EXTS, enabled);
+      EnableItem(IDE_COMPRESS_FAST_EXTS, enabled);
+      return true;
+    }
+    // **************** NanaZip Modification End ****************
     case IDB_COMPRESS_OPTIONS:
     {
       COptionsDialog dialog(this);
@@ -714,6 +755,10 @@ void CCompressDialog::FormatChanged(bool isChanged)
   SetMemUseCombo();
   SetNumThreads();
 
+  // **************** NanaZip Modification Start ****************
+  CheckButton(IDX_COMPRESS_FAST, Get_FormatOptions().FastArchiving);
+  // **************** NanaZip Modification End ****************
+
   const CFormatInfo &fi = g_Formats[GetStaticFormatIndex()];
   Info.SolidIsSpecified = fi.Solid_();
   Info.EncryptHeadersIsAllowed = fi.EncryptFileNames_();
@@ -767,6 +812,18 @@ void CCompressDialog::FormatChanged(bool isChanged)
   EnableItem(IDT_COMPRESS_ENCRYPTION_METHOD, encrypt);
   EnableItem(IDC_COMPRESS_ENCRYPTION_METHOD, encrypt);
   EnableItem(IDX_COMPRESS_ENCRYPT_FILE_NAMES, fi.EncryptFileNames_());
+
+  // **************** NanaZip Modification Start ****************
+  {
+    const CArcInfoEx &ai = Get_ArcInfoEx();
+    const bool fastIsAllowed = ai.Is_7z() || ai.Is_Zip();
+    const bool fastExtsEnabled = fastIsAllowed
+        && IsButtonCheckedBool(IDX_COMPRESS_FAST);
+    EnableItem(IDX_COMPRESS_FAST, fastIsAllowed);
+    EnableItem(IDT_COMPRESS_FAST_EXTS, fastExtsEnabled);
+    EnableItem(IDE_COMPRESS_FAST_EXTS, fastExtsEnabled);
+  }
+  // **************** NanaZip Modification End ****************
 
   ShowItem_Bool(IDX_COMPRESS_ENCRYPT_FILE_NAMES, fi.EncryptFileNames_());
 
@@ -1217,6 +1274,21 @@ void CCompressDialog::OnOK()
   Info.SFXMode = IsSFX();
   Info.OpenShareForWrite = IsButtonCheckedBool(IDX_COMPRESS_SHARED);
   Info.DeleteAfterCompressing = IsButtonCheckedBool(IDX_COMPRESS_DEL);
+  // **************** NanaZip Modification Start ****************
+  Info.FastArchiving = IsButtonCheckedBool(IDX_COMPRESS_FAST);
+  {
+    UString s;
+    GetItemText(IDE_COMPRESS_FAST_EXTS, s);
+    const bool isDefault = s.IsEqualTo(kFastArchiveDefaultExts);
+    Info.FastArchivingExtsDefined = !isDefault;
+    Info.FastArchivingExts = s;
+
+    m_RegistryInfo.FastArchivingExtsDefined = !isDefault;
+    m_RegistryInfo.FastArchivingExts.Clear();
+    if (!isDefault)
+      m_RegistryInfo.FastArchivingExts.Add(s);
+  }
+  // **************** NanaZip Modification End ****************
 
   m_RegistryInfo.EncryptHeaders =
     Info.EncryptHeaders = IsButtonCheckedBool(IDX_COMPRESS_ENCRYPT_FILE_NAMES);
@@ -3405,6 +3477,9 @@ void CCompressDialog::SaveOptionsInMem()
   fo.NumThreads = GetNumThreadsSpec();
   fo.BlockLogSize = GetBlockSizeSpec();
   fo.MemUse = Get_MemUse_Spec();
+  // **************** NanaZip Modification Start ****************
+  fo.FastArchiving = IsButtonCheckedBool(IDX_COMPRESS_FAST);
+  // **************** NanaZip Modification End ****************
 }
 
 

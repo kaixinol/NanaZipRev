@@ -65,6 +65,11 @@ private:
   bool _force_OpenSeq;
   bool _forceCodePage;
   UInt32 _specifiedCodePage;
+  // **************** NanaZip Modification Start ****************
+  bool m_FastArchiving;
+  bool m_FastArchiveExtsDefined;
+  UStringVector m_FastArchiveExts;
+  // **************** NanaZip Modification End ****************
 
   DECL_EXTERNAL_CODECS_VARS
 
@@ -85,6 +90,11 @@ private:
     _force_OpenSeq = false;
     _forceCodePage = false;
     _specifiedCodePage = CP_OEMCP;
+    // **************** NanaZip Modification Start ****************
+    m_FastArchiving = false;
+    m_FastArchiveExtsDefined = false;
+    m_FastArchiveExts.Clear();
+    // **************** NanaZip Modification End ****************
   }
 
   // void MarkAltStreams(CObjectVector<CItemEx> &items);

@@ -213,6 +213,9 @@ static void SetOutProperties(
     CObjectVector<CProperty> &properties,
     const NCompressDialog::CInfo &di,
     bool is7z,
+    // **************** NanaZip Modification Start ****************
+    bool isZip,
+    // **************** NanaZip Modification End ****************
     bool setMethod)
 {
   if (di.Level != (UInt32)(Int32)-1)
@@ -257,7 +260,18 @@ static void SetOutProperties(
 
   if (di.SolidIsSpecified)
     AddProp_Size(properties, "s", di.SolidBlockSize);
-  
+
+  // **************** NanaZip Modification Start ****************
+  if ((is7z || isZip) && di.FastArchiving)
+  {
+    AddProp_bool(properties, "fast", true);
+    if (di.FastArchivingExtsDefined)
+      AddProp_UString(properties, "fastx",
+          di.FastArchivingExts.IsEmpty() ? UString("none")
+              : di.FastArchivingExts);
+  }
+  // **************** NanaZip Modification End ****************
+
   if (
       // di.MultiThreadIsAllowed &&
       di.NumThreads != (UInt32)(Int32)-1)
@@ -520,6 +534,9 @@ static HRESULT ShowDialog(
 
   SetOutProperties(options.MethodMode.Properties, di,
       is7z,
+      // **************** NanaZip Modification Start ****************
+      archiverInfo.Is_Zip(),
+      // **************** NanaZip Modification End ****************
       !methodOverride); // setMethod
   
   options.OpenShareForWrite = di.OpenShareForWrite;

@@ -36,6 +36,9 @@ struct CUpdateItem
   bool IsUtf8;
   bool Size_WasSetFromStream;
   // bool IsAltStream;
+  // **************** NanaZip Modification Start ****************
+  bool StoreOnly;
+  // **************** NanaZip Modification End ****************
   int IndexInArc;
   unsigned IndexInClient;
   UInt32 Attrib;
@@ -60,6 +63,9 @@ struct CUpdateItem
     IsUtf8 = false;
     Size_WasSetFromStream = false;
     // IsAltStream = false;
+    // **************** NanaZip Modification Start ****************
+    StoreOnly = false;
+    // **************** NanaZip Modification End ****************
     Time = 0;
     Size = 0;
     Name.Empty();
@@ -78,6 +84,9 @@ struct CUpdateItem
     IsUtf8(false),
     Size_WasSetFromStream(false),
     // IsAltStream(false),
+    // **************** NanaZip Modification Start ****************
+    StoreOnly(false),
+    // **************** NanaZip Modification End ****************
     Time(0),
     Size(0)
     {}

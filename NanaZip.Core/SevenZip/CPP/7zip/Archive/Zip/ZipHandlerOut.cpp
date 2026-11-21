@@ -15,6 +15,9 @@
 
 #include "../../Crypto/WzAes.h"
 
+// **************** NanaZip Modification Start ****************
+#include "../Common/FastArchive.h"
+// **************** NanaZip Modification End ****************
 #include "../Common/ItemNameUtils.h"
 #include "../Common/ParseProperties.h"
 
@@ -505,6 +508,12 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     options.MethodSequence.Add(NFileHeader::NCompressionMethod::kStore);
 
   options.Force_SeqOutMode = _force_SeqOutMode;
+  // **************** NanaZip Modification Start ****************
+  options.FastArchiving = (mainMethod != NFileHeader::NCompressionMethod::kStore
+      && _props.GetLevel() != 0 && m_FastArchiving);
+  options.FastArchiveExts = m_FastArchiveExts;
+  options.FastArchiveExtsDefined = m_FastArchiveExtsDefined;
+  // **************** NanaZip Modification End ****************
 
   CUpdateOptions uo;
   uo.Write_MTime = TimeOptions.Write_MTime.Val;
@@ -638,6 +647,33 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t * const *names, const PROPVAR
     {
       RINOK(PROPVARIANT_to_bool(prop, _force_OpenSeq))
     }
+    // **************** NanaZip Modification Start ****************
+    else if (name.IsEqualTo("fast"))
+    {
+      RINOK(PROPVARIANT_to_bool(prop, m_FastArchiving))
+    }
+    else if (name.IsEqualTo("fastx"))
+    {
+      UString s;
+      switch (prop.vt)
+      {
+        case VT_EMPTY: break;
+        case VT_BSTR:
+          if (prop.bstrVal)
+            s = prop.bstrVal;
+          break;
+        case VT_UI4: s.Add_UInt32(prop.ulVal); break;
+        case VT_UI8: s.Add_UInt64(prop.uhVal.QuadPart); break;
+        default: return E_INVALIDARG;
+      }
+      UStringVector exts;
+      if (!s.IsEqualTo_Ascii_NoCase("none")
+          && !NFastArchive::ParseExtensions(s, exts))
+        return E_INVALIDARG;
+      m_FastArchiveExtsDefined = true;
+      m_FastArchiveExts = exts;
+    }
+    // **************** NanaZip Modification End ****************
     else
     {
       if (name.IsEqualTo_Ascii_NoCase("m") && prop.vt == VT_UI4)

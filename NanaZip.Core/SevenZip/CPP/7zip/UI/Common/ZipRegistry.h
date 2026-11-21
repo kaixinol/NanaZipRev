@@ -104,6 +104,10 @@ namespace NCompression
     UString EncryptionMethod;
     UString MemUse;
 
+    // **************** NanaZip Modification Start ****************
+    bool FastArchiving;
+    // **************** NanaZip Modification End ****************
+
     void Reset_TimePrec()
     {
       TimePrec = (UInt32)(Int32)-1;
@@ -131,6 +135,9 @@ namespace NCompression
     CFormatOptions()
     {
       // TimePrec = 0;
+      // **************** NanaZip Modification Start ****************
+      FastArchiving = false;
+      // **************** NanaZip Modification End ****************
       Reset_TimePrec();
       ResetForLevelChange();
     }
@@ -151,6 +158,11 @@ namespace NCompression
 
     UString ArcType;
     UStringVector ArcPaths;
+
+    // **************** NanaZip Modification Start ****************
+    bool FastArchivingExtsDefined;
+    UStringVector FastArchivingExts;
+    // **************** NanaZip Modification End ****************
 
     CObjectVector<CFormatOptions> Formats;
 

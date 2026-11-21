@@ -39,6 +39,11 @@ struct CCompressionMethodMode: public CBaseProps
   bool Force_SeqOutMode;
   bool DataSizeReduce_Defined;
   UInt64 DataSizeReduce;
+  // **************** NanaZip Modification Start ****************
+  bool FastArchiving;
+  bool FastArchiveExtsDefined;
+  UStringVector FastArchiveExts;
+  // **************** NanaZip Modification End ****************
 
   bool IsRealAesMode() const { return Password_Defined && IsAesMode; }
 
@@ -48,6 +53,10 @@ struct CCompressionMethodMode: public CBaseProps
     Force_SeqOutMode = false;
     DataSizeReduce_Defined = false;
     DataSizeReduce = 0;
+    // **************** NanaZip Modification Start ****************
+    FastArchiving = false;
+    FastArchiveExtsDefined = false;
+    // **************** NanaZip Modification End ****************
   }
 
 #ifdef Z7_CPP_IS_SUPPORTED_default

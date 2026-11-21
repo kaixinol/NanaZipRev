@@ -111,6 +111,9 @@
 // **************** NanaZip Modification Start ****************
 #define IDS_COMPRESS_METHOD_UNSUPPORTED  4106
 #define IDT_COMPRESS_METHOD_WARNING      4107
+#define IDX_COMPRESS_FAST                4200
+#define IDT_COMPRESS_FAST_EXTS           4201
+#define IDE_COMPRESS_FAST_EXTS           4202
 // **************** NanaZip Modification End ****************
 
 #define IDC_COMPRESS_TIME_PREC          190

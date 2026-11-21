@@ -351,6 +351,7 @@
     <ClInclude Include="SevenZip\CPP\7zip\Archive\Chm\StdAfx.h" />
     <ClInclude Include="SevenZip\CPP\7zip\Archive\Common\CoderMixer2.h" />
     <ClInclude Include="SevenZip\CPP\7zip\Archive\Common\DummyOutStream.h" />
+    <ClInclude Include="SevenZip\CPP\7zip\Archive\Common\FastArchive.h" />
     <ClInclude Include="SevenZip\CPP\7zip\Archive\Common\FindSignature.h" />
     <ClInclude Include="SevenZip\CPP\7zip\Archive\Common\HandlerOut.h" />
     <ClInclude Include="SevenZip\CPP\7zip\Archive\Common\InStreamWithCRC.h" />

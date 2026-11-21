@@ -93,6 +93,11 @@ struct CUpdateOptions
   bool UseFilters; // use additional filters for some files
   bool MaxFilter;  // use BCJ2 filter instead of BCJ
   int AnalysisLevel;
+  // **************** NanaZip Modification Start ****************
+  bool FastArchiving; // store already compressed files without compression
+  UStringVector FastArchiveExts; // user defined extension list
+  bool FastArchiveExtsDefined; // false: use the built-in list
+  // **************** NanaZip Modification End ****************
 
   UInt64 NumSolidFiles;
   UInt64 NumSolidBytes;
@@ -136,6 +141,10 @@ struct CUpdateOptions
       UseFilters(false),
       MaxFilter(false),
       AnalysisLevel(-1),
+      // **************** NanaZip Modification Start ****************
+      FastArchiving(false),
+      FastArchiveExtsDefined(false),
+      // **************** NanaZip Modification End ****************
       NumSolidFiles((UInt64)(Int64)(-1)),
       NumSolidBytes((UInt64)(Int64)(-1)),
       SolidExtension(false),
