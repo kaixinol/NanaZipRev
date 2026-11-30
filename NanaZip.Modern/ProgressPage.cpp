@@ -364,10 +364,13 @@ namespace winrt::NanaZip::Modern::implementation
                 this->ProgressBar().Value(
                     static_cast<double>(ProcessedProgress));
 
-                this->m_TaskbarList->SetProgressValue(
-                    this->m_WindowHandleForTaskbar,
-                    ProcessedProgress,
-                    TotalProgress);
+                if (this->m_TaskbarList && this->m_WindowHandleForTaskbar)
+                {
+                    this->m_TaskbarList->SetProgressValue(
+                        this->m_WindowHandleForTaskbar,
+                        ProcessedProgress,
+                        TotalProgress);
+                }
             }
             else
             {
