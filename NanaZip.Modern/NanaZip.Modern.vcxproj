@@ -78,7 +78,7 @@
     <Page Include="MainWindowToolBarPage.xaml">
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="StatusBarTemplate.xaml">
+    <Page Include="MainWindowStatusBarPage.xaml">
       <SubType>Designer</SubType>
     </Page>
   </ItemGroup>
@@ -114,9 +114,8 @@
       <DependentUpon>MainWindowToolBarPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Midl>
-    <Midl Include="StatusBar.idl" />
-    <Midl Include="StatusBarTemplate.idl">
-      <DependentUpon>StatusBarTemplate.xaml</DependentUpon>
+    <Midl Include="MainWindowStatusBarPage.idl">
+      <DependentUpon>MainWindowStatusBarPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Midl>
   </ItemGroup>
@@ -157,12 +156,8 @@
       <DependentUpon>MainWindowToolBarPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
-    <ClInclude Include="StatusBar.h">
-      <DependentUpon>StatusBar.idl</DependentUpon>
-      <SubType>Code</SubType>
-    </ClInclude>
-    <ClInclude Include="StatusBarTemplate.h">
-      <DependentUpon>StatusBarTemplate.xaml</DependentUpon>
+    <ClInclude Include="MainWindowStatusBarPage.h">
+      <DependentUpon>MainWindowStatusBarPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
   </ItemGroup>
@@ -199,18 +194,14 @@
       <DependentUpon>MainWindowToolBarPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClCompile>
+    <ClCompile Include="MainWindowStatusBarPage.cpp">
+      <DependentUpon>MainWindowStatusBarPage.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </ClCompile>
     <ClCompile Include="AddressBar.cpp">
       <DependentUpon>AddressBar.idl</DependentUpon>
     </ClCompile>
     <ClCompile Include="NanaZip.Modern.cpp" />
-    <ClCompile Include="StatusBar.cpp">
-      <DependentUpon>StatusBar.idl</DependentUpon>
-      <SubType>Code</SubType>
-    </ClCompile>
-    <ClCompile Include="StatusBarTemplate.cpp">
-      <DependentUpon>StatusBarTemplate.xaml</DependentUpon>
-      <SubType>Code</SubType>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Mile.Xaml">

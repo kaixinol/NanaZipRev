@@ -39,6 +39,7 @@
 #include "PropertyNameRes.h"
 
 // **************** NanaZip Modification Start ****************
+#include <NanaZip.Modern.h>
 #include <Mile.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -535,8 +536,7 @@ bool CPanel::OnCreate(CREATESTRUCT * /* createStruct */)
       }
   );
 
-  _statusBarControl = winrt::NanaZip::Modern::StatusBar{};
-  _statusBarWindow = ::CreateWindowEx(
+  _statusBarWindow = ::CreateWindowExW(
       WS_EX_NOREDIRECTIONBITMAP,
       L"Mile.Xaml.ContentWindow",
       nullptr,
@@ -548,8 +548,7 @@ bool CPanel::OnCreate(CREATESTRUCT * /* createStruct */)
       *this,
       nullptr,
       nullptr,
-      winrt::get_abi(_statusBarControl)
-  );
+      ::K7ModernCreateMainWindowStatusBarPage(*this));
 
   {
       winrt::DesktopWindowXamlSource XamlSource = nullptr;
