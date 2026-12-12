@@ -8,8 +8,11 @@
  * MAINTAINER: MouriNaruto (Kenji.Mouri@outlook.com)
  */
 
-// References
+// References: https://github.com/ahrens/zfsondisk (30ae2531352a)
 // - ZFS On-Disk Specification (Draft, August 22, 2006, Sun Microsystems, Inc.)
+//   in ondiskformatfinal.odt.
+// - ZFS On-disk Format in docs/zfs_internals.md and its layout diagrams in
+//   docs/Figures/src/ for the extended block pointers and ZAP keys.
 
 #ifndef NANAZIP_CODECS_SPECIFICATION_ZFS
 #define NANAZIP_CODECS_SPECIFICATION_ZFS
@@ -28,10 +31,26 @@
 #define ZFS_SECTOR_SIZE 512U
 
 /**
+ * @brief Smallest data or indirect block in the original format (Section 3.1).
+ */
+#define ZFS_MINIMUM_BLOCK_SIZE ZFS_SECTOR_SIZE
+
+/**
  * @brief Maximum logical and physical block size (128 KiB) defined in the ZFS
  *        on-disk specification.
  */
 #define ZFS_MAXIMUM_BLOCK_SIZE 131072U
+
+/**
+ * @brief Byte size of one block pointer, including an embedded-data pointer.
+ */
+#define ZFS_BLOCK_POINTER_SIZE 128U
+
+/**
+ * @brief Maximum number of block pointers in a 128 KiB indirect block.
+ */
+#define ZFS_INDIRECT_BLOCK_MAX_POINTERS \
+    (ZFS_MAXIMUM_BLOCK_SIZE / ZFS_BLOCK_POINTER_SIZE)
 
 /**
  * @brief Four copies of the vdev label are written to each physical vdev: L0
@@ -68,6 +87,14 @@
 #define ZFS_VDEV_LABEL_SIZE (256U * 1024U)
 
 /**
+ * @brief Byte offsets from the start of each label, not from the device.
+ */
+#define ZFS_VDEV_LABEL_NVLIST_OFFSET \
+    (ZFS_VDEV_LABEL_BLANK_SIZE + ZFS_VDEV_LABEL_BOOT_HEADER_SIZE)
+#define ZFS_VDEV_LABEL_UBERBLOCK_ARRAY_OFFSET \
+    (ZFS_VDEV_LABEL_NVLIST_OFFSET + ZFS_VDEV_LABEL_NVLIST_SIZE)
+
+/**
  * @brief 3.5 MiB boot block reserved space immediately following L0 and L1.
  */
 #define ZFS_BOOT_BLOCK_RESERVE_SIZE (3584U * 1024U)
@@ -92,6 +119,14 @@
 #define ZFS_UBERBLOCK_MINIMUM_SHIFT 10
 
 /**
+ * @brief Slot size and number of slots per label for the 1 KiB layout in
+ *        Section 1.3. The slot stride is not sizeof(ZFS_UBERBLOCK).
+ */
+#define ZFS_UBERBLOCK_MINIMUM_SIZE (1U << ZFS_UBERBLOCK_MINIMUM_SHIFT)
+#define ZFS_VDEV_LABEL_MAX_UBERBLOCKS \
+    (ZFS_VDEV_LABEL_UBERBLOCK_ARRAY_SIZE / ZFS_UBERBLOCK_MINIMUM_SIZE)
+
+/**
  * @brief Native-endian nvlist encoding identifier in the 4-byte nvlist header.
  */
 #define ZFS_NVLIST_ENCODE_NATIVE 0
@@ -103,10 +138,54 @@
 #define ZFS_NVLIST_ENCODE_XDR 1
 
 /**
+ * @brief Top-level vdev label nvlist keys (Section 1.3.3). The pool name is
+ *        a string and the vdev tree is an nvlist. The other values are uint64.
+ */
+#define ZFS_VDEV_LABEL_VERSION_KEY "version"
+#define ZFS_VDEV_LABEL_NAME_KEY "name"
+#define ZFS_VDEV_LABEL_STATE_KEY "state"
+#define ZFS_VDEV_LABEL_TXG_KEY "txg"
+#define ZFS_VDEV_LABEL_POOL_GUID_KEY "pool_guid"
+#define ZFS_VDEV_LABEL_TOP_GUID_KEY "top_guid"
+#define ZFS_VDEV_LABEL_GUID_KEY "guid"
+#define ZFS_VDEV_LABEL_TREE_KEY "vdev_tree"
+
+/**
+ * @brief Keys of a vdev tree node. Type, path and device ID are strings;
+ *        children is an array of nvlists. The remaining fields are uint64.
+ *        Not every node has every key.
+ */
+#define ZFS_VDEV_TREE_TYPE_KEY "type"
+#define ZFS_VDEV_TREE_ID_KEY "id"
+#define ZFS_VDEV_TREE_GUID_KEY "guid"
+#define ZFS_VDEV_TREE_PATH_KEY "path"
+#define ZFS_VDEV_TREE_DEVICE_ID_KEY "devid"
+#define ZFS_VDEV_TREE_METASLAB_ARRAY_KEY "metaslab_array"
+#define ZFS_VDEV_TREE_METASLAB_SHIFT_KEY "metaslab_shift"
+#define ZFS_VDEV_TREE_ASHIFT_KEY "ashift"
+#define ZFS_VDEV_TREE_ASIZE_KEY "asize"
+#define ZFS_VDEV_TREE_CHILDREN_KEY "children"
+
+/**
+ * @brief String values for ZFS_VDEV_TREE_TYPE_KEY (Table 2).
+ */
+#define ZFS_VDEV_TYPE_DISK "disk"
+#define ZFS_VDEV_TYPE_FILE "file"
+#define ZFS_VDEV_TYPE_MIRROR "mirror"
+#define ZFS_VDEV_TYPE_RAIDZ "raidz"
+#define ZFS_VDEV_TYPE_REPLACING "replacing"
+#define ZFS_VDEV_TYPE_ROOT "root"
+
+/**
  * @brief 64-bit magic number (0x00bab10c, "oo-ba-block") identifying a valid
  *        uberblock in the writer's native endianness.
  */
 #define ZFS_UBERBLOCK_MAGIC 0x0000000000BAB10CULL
+
+/**
+ * @brief Value read as a 64-bit word when the uberblock needs byte swapping.
+ */
+#define ZFS_UBERBLOCK_MAGIC_SWAPPED 0x0CB1BA0000000000ULL
 
 /**
  * @brief Initial ZFS on-disk format version defined by the specification.
@@ -118,6 +197,18 @@
  *        block pointer (single, double, or triple wide).
  */
 #define ZFS_BLOCK_POINTER_MAX_DVAS 3
+
+/**
+ * @brief Bit 39 of the host-order property word selects the embedded-data
+ *        layout. Test it before interpreting the first six words as DVAs.
+ */
+#define ZFS_BLOCK_POINTER_EMBEDDED_MASK 0x0000008000000000ULL
+
+/**
+ * @brief Total capacity of the three discontiguous payload regions of an
+ *        embedded block pointer. Only words 6 and 10 are not payload.
+ */
+#define ZFS_EMBEDDED_BLOCK_POINTER_PAYLOAD_SIZE 112U
 
 /**
  * @brief Magic number (0x210da7ab10c7a11, "zio-data-bloc-tail") stored in
@@ -288,6 +379,16 @@ typedef struct _ZFS_NVLIST_HEADER
 MO_C_STATIC_ASSERT(sizeof(ZFS_NVLIST_HEADER) == 4);
 
 /**
+ * @brief DMU_OT_PACKED_NVLIST_SIZE bonus buffer (Table 10). The byte count
+ *        describes the packed nvlist in the object's data blocks.
+ */
+typedef struct _ZFS_PACKED_NVLIST_BONUS
+{
+    MO_UINT64 Size;
+} ZFS_PACKED_NVLIST_BONUS, *PZFS_PACKED_NVLIST_BONUS;
+MO_C_STATIC_ASSERT(sizeof(ZFS_PACKED_NVLIST_BONUS) == 8);
+
+/**
  * @brief 256-bit checksum container consisting of four 64-bit words
  *        (zio_cksum_t).
  */
@@ -312,7 +413,9 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_ZIO_BLOCK_TAIL) == 40);
 /**
  * @brief First 64-bit word of a Data Virtual Address (DVA), encoding the
  *        24-bit allocated sector count (ASIZE), 8-bit RAID-Z layout (GRID), and
- *        32-bit top-level virtual device identifier (vdev).
+ *        32-bit top-level virtual device identifier (vdev). The separate
+ *        ExtendedInformation view follows zfs_blkptr.tikz, which reserves
+ *        the high byte of the vdev field.
  */
 typedef union _ZFS_DVA_WORD0
 {
@@ -323,6 +426,13 @@ typedef union _ZFS_DVA_WORD0
         MO_UINT64 Grid : 8;
         MO_UINT64 Vdev : 32;
     } Information;
+    struct
+    {
+        MO_UINT64 AllocatedSize : 24;
+        MO_UINT64 Grid : 8;
+        MO_UINT64 Vdev : 24;
+        MO_UINT64 Padding : 8;
+    } ExtendedInformation;
 } ZFS_DVA_WORD0, *PZFS_DVA_WORD0;
 MO_C_STATIC_ASSERT(sizeof(ZFS_DVA_WORD0) == 8);
 
@@ -357,7 +467,9 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_DVA) == 16);
  * @brief 64-bit block property word (word 6 of blkptr_t), encoding logical and
  *        physical sizes (in 512-byte sectors minus one), compression type,
  *        checksum type, DMU object type, indirection level, and target block
- *        endianness.
+ *        endianness. EmbeddedInformation is a separate view of word 6 from
+ *        zfs_embedded_blkptr.tikz. Its size fields are not sector counts;
+ *        Bdx preserves the high nibble as a unit as shown in the diagram.
  */
 typedef union _ZFS_BLOCK_POINTER_PROPERTIES
 {
@@ -372,12 +484,23 @@ typedef union _ZFS_BLOCK_POINTER_PROPERTIES
         MO_UINT64 Level : 7;
         MO_UINT64 Endian : 1;
     } Information;
+    struct
+    {
+        MO_UINT64 LogicalSize : 25;
+        MO_UINT64 PhysicalSize : 7;
+        MO_UINT64 Compression : 7;
+        MO_UINT64 Embedded : 1;
+        MO_UINT64 EmbeddedType : 8;
+        MO_UINT64 Type : 8;
+        MO_UINT64 Level : 4;
+        MO_UINT64 Bdx : 4;
+    } EmbeddedInformation;
 } ZFS_BLOCK_POINTER_PROPERTIES, *PZFS_BLOCK_POINTER_PROPERTIES;
 MO_C_STATIC_ASSERT(sizeof(ZFS_BLOCK_POINTER_PROPERTIES) == 8);
 
 /**
  * @brief 128-byte ZFS block pointer (blkptr_t) used to locate, verify, and
- *        describe blocks on disk.
+ *        describe blocks on disk in the original format (Illustration 8).
  */
 typedef struct _ZFS_BLOCK_POINTER
 {
@@ -388,7 +511,42 @@ typedef struct _ZFS_BLOCK_POINTER
     MO_UINT64 FillCount;
     ZFS_ZIO_CHECKSUM Checksum;
 } ZFS_BLOCK_POINTER, *PZFS_BLOCK_POINTER;
-MO_C_STATIC_ASSERT(sizeof(ZFS_BLOCK_POINTER) == 128);
+MO_C_STATIC_ASSERT(sizeof(ZFS_BLOCK_POINTER) == ZFS_BLOCK_POINTER_SIZE);
+
+/**
+ * @brief Non-embedded layout in zfs_blkptr.tikz. Use Word0.ExtendedInformation
+ *        for each DVA. Word 9, previously Padding[2], records physical birth;
+ *        logical birth remains at word 10.
+ */
+typedef struct _ZFS_EXTENDED_BLOCK_POINTER
+{
+    ZFS_DVA Dva[ZFS_BLOCK_POINTER_MAX_DVAS];
+    ZFS_BLOCK_POINTER_PROPERTIES Properties;
+    MO_UINT64 Padding[2];
+    MO_UINT64 PhysicalBirthTransactionGroup;
+    MO_UINT64 LogicalBirthTransactionGroup;
+    MO_UINT64 FillCount;
+    ZFS_ZIO_CHECKSUM Checksum;
+} ZFS_EXTENDED_BLOCK_POINTER, *PZFS_EXTENDED_BLOCK_POINTER;
+MO_C_STATIC_ASSERT(sizeof(ZFS_EXTENDED_BLOCK_POINTER) == ZFS_BLOCK_POINTER_SIZE);
+
+/**
+ * @brief Embedded-data alternative to ZFS_BLOCK_POINTER. Read the payload
+ *        from words 0..5, 7..9 and 11..15 in that order. Neither DVAs nor a
+ *        separate checksum are present. Use Properties.EmbeddedInformation.
+ */
+typedef struct _ZFS_EMBEDDED_BLOCK_POINTER
+{
+    MO_UINT64 Payload1[6];
+    ZFS_BLOCK_POINTER_PROPERTIES Properties;
+    MO_UINT64 Payload2[3];
+    MO_UINT64 LogicalBirthTransactionGroup;
+    MO_UINT64 Payload3[5];
+} ZFS_EMBEDDED_BLOCK_POINTER, *PZFS_EMBEDDED_BLOCK_POINTER;
+MO_C_STATIC_ASSERT(sizeof(ZFS_EMBEDDED_BLOCK_POINTER) == ZFS_BLOCK_POINTER_SIZE);
+MO_C_STATIC_ASSERT(ZFS_EMBEDDED_BLOCK_POINTER_PAYLOAD_SIZE +
+    sizeof(ZFS_BLOCK_POINTER_PROPERTIES) + sizeof(MO_UINT64) ==
+    ZFS_BLOCK_POINTER_SIZE);
 
 /**
  * @brief 512-byte self-checksumming gang block header (zio_gbh_phys_t) holding
@@ -401,6 +559,17 @@ typedef struct _ZFS_GANG_BLOCK_HEADER
     ZFS_ZIO_BLOCK_TAIL Tail;
 } ZFS_GANG_BLOCK_HEADER, *PZFS_GANG_BLOCK_HEADER;
 MO_C_STATIC_ASSERT(sizeof(ZFS_GANG_BLOCK_HEADER) == 512);
+
+/**
+ * @brief View of the label's NameValuePairs region. The trailing checksum
+ *        is not part of the packed XDR stream.
+ */
+typedef struct _ZFS_VDEV_LABEL_CONFIG
+{
+    MO_UINT8 Nvlist[ZFS_VDEV_LABEL_NVLIST_SIZE - sizeof(ZFS_ZIO_BLOCK_TAIL)];
+    ZFS_ZIO_BLOCK_TAIL Tail;
+} ZFS_VDEV_LABEL_CONFIG, *PZFS_VDEV_LABEL_CONFIG;
+MO_C_STATIC_ASSERT(sizeof(ZFS_VDEV_LABEL_CONFIG) == ZFS_VDEV_LABEL_NVLIST_SIZE);
 
 /**
  * @brief 256 KiB physical virtual device label (vdev_label_t) comprising blank
@@ -429,6 +598,19 @@ typedef struct _ZFS_UBERBLOCK
     ZFS_BLOCK_POINTER RootBlockPointer;
 } ZFS_UBERBLOCK, *PZFS_UBERBLOCK;
 MO_C_STATIC_ASSERT(sizeof(ZFS_UBERBLOCK) == 168);
+
+/**
+ * @brief Complete 1 KiB uberblock slot in the original label format. For
+ *        larger slots the tail is relative to the actual end of the slot.
+ */
+typedef struct _ZFS_UBERBLOCK_SLOT_V1
+{
+    ZFS_UBERBLOCK Uberblock;
+    MO_UINT8 Padding[ZFS_UBERBLOCK_MINIMUM_SIZE - sizeof(ZFS_UBERBLOCK) -
+        sizeof(ZFS_ZIO_BLOCK_TAIL)];
+    ZFS_ZIO_BLOCK_TAIL Tail;
+} ZFS_UBERBLOCK_SLOT_V1, *PZFS_UBERBLOCK_SLOT_V1;
+MO_C_STATIC_ASSERT(sizeof(ZFS_UBERBLOCK_SLOT_V1) == ZFS_UBERBLOCK_MINIMUM_SIZE);
 
 /**
  * @brief Base-2 logarithm of ZFS_DNODE_SIZE (1 << 9 = 512 bytes).
@@ -460,6 +642,19 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_UBERBLOCK) == 168);
  *        dn_nblkptr is 1.
  */
 #define ZFS_DNODE_MAX_BONUS_SIZE 320U
+
+/**
+ * @brief Byte offset from the start of a 512-byte dnode and available space
+ *        for its bonus buffer. First validate BlockPointerCount (1..3), then
+ *        check BonusLength against the capacity, not the maximum of 320.
+ */
+#define ZFS_DNODE_BONUS_OFFSET(BlockPointerCount) \
+    (ZFS_DNODE_HEADER_SIZE + (BlockPointerCount) * ZFS_BLOCK_POINTER_SIZE)
+#define ZFS_DNODE_BONUS_CAPACITY(BlockPointerCount) \
+    (ZFS_DNODE_SIZE - ZFS_DNODE_BONUS_OFFSET(BlockPointerCount))
+MO_C_STATIC_ASSERT(ZFS_DNODE_BONUS_CAPACITY(1) == ZFS_DNODE_MAX_BONUS_SIZE);
+MO_C_STATIC_ASSERT(ZFS_DNODE_BONUS_CAPACITY(2) == 192);
+MO_C_STATIC_ASSERT(ZFS_DNODE_BONUS_CAPACITY(3) == 64);
 
 /**
  * @brief Maximum number of levels of indirection supported by a dnode.
@@ -550,6 +745,21 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_OBJSET_PHYS) == 1024);
 #define ZFS_MOS_SYNC_BPLIST_KEY "sync_bplist"
 
 /**
+ * @brief Additional MOS directory key and root DSL child map names in the
+ *        on-disk walk. Their object numbers are pool-specific.
+ */
+#define ZFS_MOS_FREE_BPOBJ_KEY "free_bpobj"
+#define ZFS_DSL_CHILD_MOS_KEY "$MOS"
+#define ZFS_DSL_CHILD_FREE_KEY "$FREE"
+#define ZFS_DSL_CHILD_ORIGIN_KEY "$ORIGIN"
+
+/**
+ * @brief Value of the dataset Flags word (ds_restoring in Section 4.3)
+ *        while restoring a dataset in the original format.
+ */
+#define ZFS_DSL_DATASET_V1_RESTORING 1ULL
+
+/**
  * @brief Bonus buffer structure (dsl_dataset_phys_t) for DMU_OT_DSL_DATASET
  *        objects, tracking snapshots, space accounting, and the dataset's
  *        objset_phys_t block pointer.
@@ -598,6 +808,56 @@ typedef struct _ZFS_DSL_DIR_PHYS
 MO_C_STATIC_ASSERT(sizeof(ZFS_DSL_DIR_PHYS) == 88);
 
 /**
+ * @brief Locally set properties in the DSL directory's PropertiesZapObject
+ *        (Table 12). An absent key is not an explicit zero value.
+ */
+#define ZFS_DSL_PROPERTY_ACL_INHERIT_KEY "aclinherit"
+#define ZFS_DSL_PROPERTY_ACL_MODE_KEY "aclmode"
+#define ZFS_DSL_PROPERTY_ATIME_KEY "atime"
+#define ZFS_DSL_PROPERTY_CHECKSUM_KEY "checksum"
+#define ZFS_DSL_PROPERTY_COMPRESSION_KEY "compression"
+#define ZFS_DSL_PROPERTY_DEVICES_KEY "devices"
+#define ZFS_DSL_PROPERTY_EXEC_KEY "exec"
+#define ZFS_DSL_PROPERTY_MOUNT_POINT_KEY "mountpoint"
+#define ZFS_DSL_PROPERTY_QUOTA_KEY "quota"
+#define ZFS_DSL_PROPERTY_READ_ONLY_KEY "readonly"
+#define ZFS_DSL_PROPERTY_RECORD_SIZE_KEY "recordsize"
+#define ZFS_DSL_PROPERTY_RESERVATION_KEY "reservation"
+#define ZFS_DSL_PROPERTY_SET_UID_KEY "setuid"
+#define ZFS_DSL_PROPERTY_SHARE_NFS_KEY "sharenfs"
+#define ZFS_DSL_PROPERTY_SNAP_DIR_KEY "snapdir"
+#define ZFS_DSL_PROPERTY_VOL_BLOCK_SIZE_KEY "volblocksize"
+#define ZFS_DSL_PROPERTY_VOL_SIZE_KEY "volsize"
+#define ZFS_DSL_PROPERTY_ZONED_KEY "zoned"
+
+/**
+ * @brief Numeric values of the aclinherit property in the 2006 specification.
+ */
+typedef enum _ZFS_DSL_ACL_INHERIT
+{
+    ZFS_DSL_ACL_INHERIT_DISCARD = 0,
+    ZFS_DSL_ACL_INHERIT_NO_ALLOW = 1,
+    ZFS_DSL_ACL_INHERIT_PASSTHROUGH = 3,
+    ZFS_DSL_ACL_INHERIT_SECURE = 4,
+} ZFS_DSL_ACL_INHERIT;
+
+/**
+ * @brief Numeric values of the aclmode property in the 2006 specification.
+ */
+typedef enum _ZFS_DSL_ACL_MODE
+{
+    ZFS_DSL_ACL_MODE_DISCARD = 0,
+    ZFS_DSL_ACL_MODE_GROUP_MASK = 2,
+    ZFS_DSL_ACL_MODE_PASSTHROUGH = 3,
+} ZFS_DSL_ACL_MODE;
+
+/**
+ * @brief Visibility of the snapshot directory (snapdir property).
+ */
+#define ZFS_DSL_SNAP_DIR_HIDDEN 0ULL
+#define ZFS_DSL_SNAP_DIR_VISIBLE 1ULL
+
+/**
  * @brief Maximum ZAP attribute name length in bytes (including terminating
  *        NUL).
  */
@@ -625,6 +885,12 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_DSL_DIR_PHYS) == 88);
  *        mzap_ent_phys_t entry.
  */
 #define ZFS_MICRO_ZAP_ENTRY_SIZE 64U
+
+/**
+ * @brief Maximum entry count in a 128 KiB MicroZAP after its header slot.
+ */
+#define ZFS_MICRO_ZAP_MAX_ENTRIES \
+    (ZFS_MAXIMUM_BLOCK_SIZE / ZFS_MICRO_ZAP_ENTRY_SIZE - 1U)
 
 /**
  * @brief Maximum NUL-terminated name buffer length (50 bytes) in a MicroZAP
@@ -657,6 +923,17 @@ typedef struct _ZFS_MICRO_ZAP_ENTRY
     MO_CHAR Name[ZFS_MICRO_ZAP_MAX_NAME_LENGTH];
 } ZFS_MICRO_ZAP_ENTRY, *PZFS_MICRO_ZAP_ENTRY;
 MO_C_STATIC_ASSERT(sizeof(ZFS_MICRO_ZAP_ENTRY) == 64);
+
+/**
+ * @brief The 128-byte mzap_phys_t prefix in Section 5.1 already includes
+ *        entry zero. Subsequent entries follow at 64-byte intervals.
+ */
+typedef struct _ZFS_MICRO_ZAP_PHYS
+{
+    ZFS_MICRO_ZAP_HEADER Header;
+    ZFS_MICRO_ZAP_ENTRY FirstEntry;
+} ZFS_MICRO_ZAP_PHYS, *PZFS_MICRO_ZAP_PHYS;
+MO_C_STATIC_ASSERT(sizeof(ZFS_MICRO_ZAP_PHYS) == 128);
 
 /**
  * @brief 64-bit magic number (0x2F52AB2AB, "zfs-zap-zap") in zap_phys_t::Magic.
@@ -799,6 +1076,49 @@ typedef union _ZFS_ZAP_LEAF_CHUNK
 MO_C_STATIC_ASSERT(sizeof(ZFS_ZAP_LEAF_CHUNK) == 24);
 
 /**
+ * @brief Geometry of the 128 KiB FatZAP blocks in Sections 5.2.1-5.2.3.
+ *        The embedded table uses the high 13 hash bits. A leaf uses the
+ *        next 12 bits after its own PrefixLength, which may be less than 13.
+ */
+#define ZFS_FAT_ZAP_128K_TABLE_SHIFT 13
+#define ZFS_FAT_ZAP_128K_TABLE_ENTRIES (1U << ZFS_FAT_ZAP_128K_TABLE_SHIFT)
+#define ZFS_ZAP_LEAF_128K_HASH_SHIFT 12
+#define ZFS_ZAP_LEAF_128K_HASH_ENTRIES (1U << ZFS_ZAP_LEAF_128K_HASH_SHIFT)
+
+/**
+ * @brief The 48-byte header and 8 KiB hash table leave 5118 chunk slots.
+ */
+#define ZFS_ZAP_LEAF_128K_CHUNK_COUNT \
+    ((128U * 1024U - sizeof(ZFS_ZAP_LEAF_HEADER) - \
+        ZFS_ZAP_LEAF_128K_HASH_ENTRIES * sizeof(MO_UINT16)) / \
+        ZFS_ZAP_LEAF_CHUNK_SIZE)
+
+/**
+ * @brief Full 128 KiB FatZAP block zero. LeafBlockIds starts at 64 KiB and
+ *        is unused when Header.PointerTable.Block selects an external table.
+ */
+typedef struct _ZFS_FAT_ZAP_PHYS_128K
+{
+    ZFS_FAT_ZAP_HEADER Header;
+    MO_UINT8 Padding[64U * 1024U - sizeof(ZFS_FAT_ZAP_HEADER)];
+    MO_UINT64 LeafBlockIds[ZFS_FAT_ZAP_128K_TABLE_ENTRIES];
+} ZFS_FAT_ZAP_PHYS_128K, *PZFS_FAT_ZAP_PHYS_128K;
+MO_C_STATIC_ASSERT(sizeof(ZFS_FAT_ZAP_PHYS_128K) == 128U * 1024U);
+
+/**
+ * @brief Full 128 KiB FatZAP leaf. Hash buckets hold chunk indices, not byte
+ *        offsets. For other block sizes use the variable layout described
+ *        by ZFS_ZAP_LEAF_HEADER instead.
+ */
+typedef struct _ZFS_ZAP_LEAF_PHYS_128K
+{
+    ZFS_ZAP_LEAF_HEADER Header;
+    MO_UINT16 Hash[ZFS_ZAP_LEAF_128K_HASH_ENTRIES];
+    ZFS_ZAP_LEAF_CHUNK Chunks[ZFS_ZAP_LEAF_128K_CHUNK_COUNT];
+} ZFS_ZAP_LEAF_PHYS_128K, *PZFS_ZAP_LEAF_PHYS_128K;
+MO_C_STATIC_ASSERT(sizeof(ZFS_ZAP_LEAF_PHYS_128K) == 128U * 1024U);
+
+/**
  * @brief Fixed object number (1) of the ZPL master node ZAP in a DMU_OST_ZFS
  *        object set.
  */
@@ -808,6 +1128,17 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_ZAP_LEAF_CHUNK) == 24);
  * @brief Attribute name in the ZPL master node storing the ZPL layout version.
  */
 #define ZFS_ZPL_VERSION_KEY "VERSION"
+
+/**
+ * @brief Initial ZPL layout version (Section 6.1), distinct from pool version.
+ */
+#define ZFS_ZPL_INITIAL_VERSION 1ULL
+
+/**
+ * @brief Additional master node key shown in the ZPL version 5 example in
+ *        zfs_fs.tikz. Its value is an object number, not a fixed object ID.
+ */
+#define ZFS_ZPL_SA_ATTRS_KEY "SA_ATTRS"
 
 /**
  * @brief Attribute name in the ZPL master node storing the root directory
@@ -1123,5 +1454,11 @@ MO_C_STATIC_ASSERT(sizeof(ZFS_ZIL_RECORD_ACL) == 48);
  *        bytes.
  */
 #define ZFS_ZVOL_SIZE_KEY "volsize"
+
+/**
+ * @brief Default volblocksize in bytes (Table 12). The original format
+ *        allows powers of two from 512 bytes through 128 KiB.
+ */
+#define ZFS_ZVOL_DEFAULT_BLOCK_SIZE (8U * 1024U)
 
 #endif // !NANAZIP_CODECS_SPECIFICATION_ZFS
