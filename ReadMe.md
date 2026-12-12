@@ -256,6 +256,7 @@ Kenji Mouri
   - WebAssembly (WASM) binary file (Archiver, read-only)
   - littlefs v1/v2 file system image (Archiver, read-only)
   - exFAT file system image (Archiver, read-only)
+  - ZFS file system image (Archiver, read-only)
 - Provide additional security mitigations.
   - Enable Control Flow Guard (CFG) to all target binaries for mitigating ROP
     attacks.

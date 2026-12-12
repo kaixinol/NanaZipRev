@@ -39,6 +39,10 @@ namespace
     const std::uint32_t g_MaximumZapChunksPerEntry = 256;
     const std::size_t g_MaximumMetadataCacheEntries = 64;
 
+    // Inline system attributes in ZPL 5 dnode bonus buffers.
+    const std::uint8_t g_SaBonusType = 44;
+    const std::uint32_t g_SaMagic = 0x002F505AU;
+
     bool TryConvertUnixTimeToFileTime(
         std::uint64_t Seconds,
         std::uint64_t Nanoseconds,
@@ -471,6 +475,18 @@ namespace
         std::uint8_t IntegerSize = 8;
         std::vector<std::uint64_t> Integers;
         std::string RawBytes;
+    };
+
+    // SA attribute IDs and layout numbers are local to each ZPL object set.
+    struct SaTables
+    {
+        struct Attribute
+        {
+            std::string Name;
+            std::uint16_t Size;
+        };
+        std::unordered_map<std::uint64_t, Attribute> Registry;
+        std::unordered_map<std::string, std::vector<std::uint64_t>> Layouts;
     };
 
     struct ZfsArchiveItem
@@ -2094,8 +2110,175 @@ namespace NanaZip::Codecs::Archive
             }
         }
 
+        bool ReadSaTables(
+            ParsedDnode const& MetaDnode,
+            std::uint64_t SaObject,
+            SaTables& Tables)
+        {
+            ParsedDnode Dnode;
+            std::vector<ZapAttribute> Entries;
+            auto ReadZap = [&](std::uint64_t Id)
+            {
+                return this->ReadObjectDnode(MetaDnode, Id, Dnode) &&
+                    this->EnumerateZapObject(Dnode, Entries);
+            };
+
+            MO_UINT64 Registry = 0;
+            MO_UINT64 Layouts = 0;
+            if (!ReadZap(SaObject) ||
+                !Zfs::FindZapUInt64(Entries, "REGISTRY", &Registry) ||
+                !Zfs::FindZapUInt64(Entries, "LAYOUTS", &Layouts) ||
+                !ReadZap(Registry))
+            {
+                return false;
+            }
+
+            for (ZapAttribute& Entry : Entries)
+            {
+                if (8 != Entry.IntegerSize || 1 != Entry.Integers.size())
+                {
+                    return false;
+                }
+                // Bits 0..15 identify the attribute. Bits 24..39 give its
+                // fixed byte length, or zero for a length stored in the SA.
+                std::uint64_t Value = Entry.Integers[0];
+                SaTables::Attribute Attr =
+                {
+                    std::move(Entry.Name),
+                    static_cast<std::uint16_t>(Value >> 24),
+                };
+                if (!Tables.Registry.emplace(
+                    Value & 0xFFFFU,
+                    std::move(Attr)).second)
+                {
+                    return false;
+                }
+            }
+            if (!ReadZap(Layouts))
+            {
+                return false;
+            }
+            for (ZapAttribute& Entry : Entries)
+            {
+                if (2 != Entry.IntegerSize || !Tables.Layouts.emplace(
+                    std::move(Entry.Name), std::move(Entry.Integers)).second)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static bool ReadZnode(
+            ParsedDnode const& Dnode,
+            SaTables const& Tables,
+            ZFS_ZNODE_PHYS& Znode,
+            const std::uint8_t*& InlineData,
+            std::size_t& InlineSize)
+        {
+            const std::uint8_t* Bonus = Zfs::GetDnodeBonusPointer(Dnode);
+            std::size_t Size = Zfs::GetDnodeBonusLength(Dnode);
+            if (!Bonus)
+            {
+                return false;
+            }
+            if (g_SaBonusType != Dnode.Raw.BonusType)
+            {
+                if (Size < sizeof(Znode))
+                {
+                    return false;
+                }
+                std::memcpy(&Znode, Bonus, sizeof(Znode));
+                InlineData = Bonus + sizeof(Znode);
+                InlineSize = Size - sizeof(Znode);
+                return true;
+            }
+
+            // Inline SA: low 10 bits select the layout, high bits give the
+            // header length in 8-byte units. Variable lengths start at byte 6.
+            bool Be = Dnode.IsBigEndian;
+            if (Size < 8 || g_SaMagic != Zfs::ReadUInt32(Bonus, Be))
+            {
+                return false;
+            }
+            std::uint16_t Info = Zfs::ReadUInt16(Bonus + 4, Be);
+            auto Layout = Tables.Layouts.find(std::to_string(Info & 0x3FFU));
+            std::size_t HeaderSize = (Info >> 10) * 8U;
+            if (Layout == Tables.Layouts.end() ||
+                HeaderSize < 8 || HeaderSize > Size)
+            {
+                return false;
+            }
+
+            // Keep the original byte order for the existing znode reader.
+            const struct
+            {
+                const char* Name;
+                void* Data;
+                std::size_t Size;
+            } Fields[] =
+            {
+                { "ZPL_MODE", &Znode.Mode, sizeof(Znode.Mode) },
+                { "ZPL_SIZE", &Znode.Size, sizeof(Znode.Size) },
+                { "ZPL_LINKS", &Znode.Links, sizeof(Znode.Links) },
+                { "ZPL_UID", &Znode.UserId, sizeof(Znode.UserId) },
+                { "ZPL_GID", &Znode.GroupId, sizeof(Znode.GroupId) },
+                { "ZPL_ATIME", Znode.AccessTime, sizeof(Znode.AccessTime) },
+                { "ZPL_MTIME", Znode.ModifiedTime, sizeof(Znode.ModifiedTime) },
+                { "ZPL_CTIME", Znode.ChangeTime, sizeof(Znode.ChangeTime) },
+                { "ZPL_CRTIME", Znode.CreationTime, sizeof(Znode.CreationTime) },
+            };
+            bool HasSize = false;
+            std::size_t Offset = HeaderSize;
+            std::size_t LengthOffset = 6;
+            for (std::uint64_t Id : Layout->second)
+            {
+                auto It = Tables.Registry.find(Id);
+                if (It == Tables.Registry.end())
+                {
+                    return false;
+                }
+                SaTables::Attribute const& Attr = It->second;
+                std::size_t Length = Attr.Size;
+                if (0 == Length)
+                {
+                    if (LengthOffset + 2 > HeaderSize)
+                    {
+                        return false;
+                    }
+                    Length = Zfs::ReadUInt16(Bonus + LengthOffset, Be);
+                    LengthOffset += 2;
+                }
+                if (Offset + Length > Size)
+                {
+                    return false;
+                }
+                if ("ZPL_SYMLINK" == Attr.Name)
+                {
+                    InlineData = Bonus + Offset;
+                    InlineSize = Length;
+                }
+                for (auto const& Field : Fields)
+                {
+                    if (Attr.Name == Field.Name)
+                    {
+                        if (Length != Field.Size)
+                        {
+                            return false;
+                        }
+                        std::memcpy(Field.Data, Bonus + Offset, Length);
+                        HasSize = HasSize || Field.Data == &Znode.Size;
+                        break;
+                    }
+                }
+                Offset = (Offset + Length + 7U) & ~static_cast<std::size_t>(7U);
+            }
+            return HasSize && 0 != Znode.Mode;
+        }
+
         bool TraverseZplDirectory(
             ParsedDnode const& FsMetaDnode,
+            SaTables const& Tables,
             std::uint64_t DirectoryObjectId,
             std::string const& CurrentPrefix,
             std::uint32_t Depth,
@@ -2149,16 +2332,14 @@ namespace NanaZip::Codecs::Archive
                     continue;
                 }
 
-                const std::uint8_t* BonusPtr =
-                    Zfs::GetDnodeBonusPointer(ChildDnode);
-                std::uint16_t BonusLen = Zfs::GetDnodeBonusLength(ChildDnode);
-                if (!BonusPtr || BonusLen < sizeof(ZFS_ZNODE_PHYS))
+                ZFS_ZNODE_PHYS RawZnode = {};
+                const std::uint8_t* InlineData = nullptr;
+                std::size_t InlineSize = 0;
+                if (!Zfs::ReadZnode(
+                    ChildDnode, Tables, RawZnode, InlineData, InlineSize))
                 {
                     continue;
                 }
-
-                ZFS_ZNODE_PHYS RawZnode = {};
-                std::memcpy(&RawZnode, BonusPtr, sizeof(RawZnode));
                 bool ZnodeBe = ChildDnode.IsBigEndian;
 
                 std::uint64_t Mode64 = Zfs::ReadUInt64(&RawZnode.Mode, ZnodeBe);
@@ -2198,6 +2379,18 @@ namespace NanaZip::Codecs::Archive
                     Zfs::ReadUInt64(&RawZnode.CreationTime[1], ZnodeBe),
                     &Item.CreationTime);
 
+                // With bit 0 set in the dnode flags byte, usage is already
+                // measured in bytes rather than 512-byte sectors.
+                MO_UINT64 PackBytes = 0;
+                if (::MoMileFixedIntegerCheckedMultiplication64(
+                    &PackBytes,
+                    MO_FALSE,
+                    Zfs::ReadUInt64(&ChildDnode.Raw.AllocatedSectors, ZnodeBe),
+                    (ChildDnode.Raw.Padding1[0] & 1U) ? 1U : ZFS_SECTOR_SIZE))
+                {
+                    Item.PackSize = PackBytes;
+                }
+
                 if (ZFS_MODE_DIRECTORY == FileType)
                 {
                     if (!VisitedDirectories.insert(ChildObjId).second)
@@ -2220,6 +2413,7 @@ namespace NanaZip::Codecs::Archive
 
                     if (!this->TraverseZplDirectory(
                         FsMetaDnode,
+                        Tables,
                         ChildObjId,
                         ChildPath,
                         Depth + 1U,
@@ -2237,17 +2431,6 @@ namespace NanaZip::Codecs::Archive
 
                     Item.IsSymbolicLink = true;
                     Item.Size = FileSize;
-                    MO_UINT64 PackBytes = 0;
-                    if (::MoMileFixedIntegerCheckedMultiplication64(
-                        &PackBytes,
-                        MO_FALSE,
-                        Zfs::ReadUInt64(
-                            &ChildDnode.Raw.AllocatedSectors,
-                            ZnodeBe),
-                        ZFS_SECTOR_SIZE))
-                    {
-                        Item.PackSize = PackBytes;
-                    }
 
                     ZFS_BLOCK_POINTER FirstRawBp = {};
                     std::memcpy(
@@ -2273,11 +2456,10 @@ namespace NanaZip::Codecs::Archive
                         Item.HasDataDnode = true;
                         Item.DataDnode = ChildDnode;
                     }
-                    else if (sizeof(ZFS_ZNODE_PHYS) + FileSize <= BonusLen)
+                    else if (InlineData && FileSize <= InlineSize)
                     {
                         Item.SymbolicLinkTarget.assign(
-                            reinterpret_cast<const char*>(
-                                BonusPtr + sizeof(ZFS_ZNODE_PHYS)),
+                            reinterpret_cast<const char*>(InlineData),
                             static_cast<std::size_t>(FileSize));
                     }
 
@@ -2292,18 +2474,6 @@ namespace NanaZip::Codecs::Archive
                     Item.Size = FileSize;
                     Item.HasDataDnode = true;
                     Item.DataDnode = ChildDnode;
-
-                    MO_UINT64 PackBytes = 0;
-                    if (::MoMileFixedIntegerCheckedMultiplication64(
-                        &PackBytes,
-                        MO_FALSE,
-                        Zfs::ReadUInt64(
-                            &ChildDnode.Raw.AllocatedSectors,
-                            ZnodeBe),
-                        ZFS_SECTOR_SIZE))
-                    {
-                        Item.PackSize = PackBytes;
-                    }
 
                     if (this->m_Items.size() >= g_MaximumItems)
                     {
@@ -2356,10 +2526,21 @@ namespace NanaZip::Codecs::Archive
                     return false;
                 }
 
+                SaTables Tables;
+                MO_UINT64 SaObject = 0;
+                if (Zfs::FindZapUInt64(
+                    MasterAttrs, ZFS_ZPL_SA_ATTRS_KEY, &SaObject) &&
+                    0 != SaObject &&
+                    !this->ReadSaTables(ObjsetMetaDnode, SaObject, Tables))
+                {
+                    return false;
+                }
+
                 std::unordered_set<std::uint64_t> VisitedDirs;
                 VisitedDirs.insert(RootDirObj);
                 return this->TraverseZplDirectory(
                     ObjsetMetaDnode,
+                    Tables,
                     RootDirObj,
                     MountPrefix,
                     0,
