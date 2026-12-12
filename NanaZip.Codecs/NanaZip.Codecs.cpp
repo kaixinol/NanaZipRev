@@ -188,6 +188,22 @@ namespace
             false,
             NanaZip::Codecs::Archive::CreateExFat
         },
+        {
+            "ZFS",
+            "zfs img",
+            nullptr,
+            SevenZipHandlerFlagBackwardOpen |
+            SevenZipHandlerFlagSymbolicLinks |
+            SevenZipHandlerFlagCreationTime |
+            SevenZipHandlerFlagAccessTime |
+            SevenZipHandlerFlagModifiedTime,
+            0,
+            nullptr,
+            0,
+            0,
+            false,
+            NanaZip::Codecs::Archive::CreateZfs
+        },
     };
 
     const std::size_t g_ArchiversCount =
