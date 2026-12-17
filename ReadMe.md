@@ -54,6 +54,9 @@ Uninstall:
   - When the existing archive is encrypted, the prompt says so: *Add to the existing archive* needs its password, *Overwrite* does not.
   - When the existing archive cannot be opened on the second pass, such as with a wrong password or a corrupt archive, the error names that cause and the archive instead of reporting *The parameter is incorrect.*
 - A warning when a compression method the upstream 7-Zip has no built-in support for, such as a 7-Zip ZS one, is selected for the 7z format, because upstream 7-Zip and most other archive software cannot read those archives.
+- Changing the compression level keeps the currently selected compression method instead of resetting it to the format default. (See issue [M2Team#1033](https://github.com/M2Team/NanaZip/issues/1033))
+- A *Skip already-compressed files* option in the 7z and Zip compress dialog stores files matching known already-compressed media and compressed-stream extensions without another compression pass; files at least 1 MiB large outside the editable extension list are sampled at the head, 25%, 50%, 75% and tail positions and stored when the samples are nearly incompressible. The option and extension list are persisted, and the option defaults to off. (See issues [M2Team#303](https://github.com/M2Team/NanaZip/issues/303) and [M2Team#691](https://github.com/M2Team/NanaZip/issues/691))
+- Static labels beside disabled compression options stay enabled, avoiding the embossed or doubled text appearance of classic disabled controls on dark backgrounds. (See issue [M2Team#1056](https://github.com/M2Team/NanaZip/issues/1056))
 - A <kbd>Ctrl</kbd>+<kbd>W</kbd> shortcut for closing the File Manager window. ([M2Team#1005](https://github.com/M2Team/NanaZip/pull/1005))
 - Mouse back and forward navigation in the File Manager, driven by the thumb buttons.
 - A sort direction arrow on the column the file list is sorted by, redrawn whenever the column, the direction or the visible columns change. ([M2Team#1026](https://github.com/M2Team/NanaZip/pull/1026))
@@ -63,7 +66,7 @@ Uninstall:
   - An *Open* button that reveals the extraction result.
   - A *Filename* button that fills the archive name into the destination path.
   - An *After extraction completes successfully* group with options to:
-    - Open the output folder. (Related: [M2Team#979](https://github.com/M2Team/NanaZip/pull/979))
+    - Open the output folder, an option already provided by upstream and only grouped with the fork's after-extraction options here.
     - Move the source archives to the Recycle Bin after successful extraction. (Related: [M2Team#952](https://github.com/M2Team/NanaZip/pull/952))
     - Close the File Manager that started the extraction.
   - Archives that cannot be moved are reported instead of being erased.
@@ -71,8 +74,8 @@ Uninstall:
 - The taskbar button flashes when an archive finishes opening in the background, instead of the window raising itself.
 - A fix for a rejected password on an encrypted archive being handed to the shell, which relaunched NanaZip or asked which app to use. The password is asked for again in the same window, and the vault does not refill the one that was rejected.
 - A fix for file names vanishing from the file list of an archive whose entry names are encrypted, while the password prompt is open. ([M2Team#1040](https://github.com/M2Team/NanaZip/pull/1040))
-- A fix for combo box dropdowns painting the selected and hovered item white in light mode, where the highlight was invisible. The selection now uses the system highlight color. (See issue [M2Team#1032](https://github.com/M2Team/NanaZip/issues/1032))
 - A fix for the File Manager falling behind other applications after the archive password dialog is cancelled: the dialog hands the foreground back to the main window while it is still being destroyed. (See issue [M2Team#1039](https://github.com/M2Team/NanaZip/issues/1039))
+- Closing a File Manager window cancels an archive password prompt still running on a worker thread and pumps the worker shutdown messages, so the prompt does not remain frozen after the main window is gone and the process does not stay resident. (See issue [M2Team#1037](https://github.com/M2Team/NanaZip/issues/1037))
 </details>
 
 ## Why NanaZip Rev is not available on the Microsoft Store
@@ -183,8 +186,6 @@ Kenji Mouri
 - Modernize message boxes and folder browsers.
 - Provide the Smart Extraction feature.
 - Provide the Open folder after extraction option.
-- Provide the Filename button and the Close 7-Zip option in the extract
-  dialog.
 - Provide the policy mechanism for enforcing settings (see
   [Policies.md](/Documents/Policies.md) for details)
 - Propagates Mark-of-the-Web to all files by default.
