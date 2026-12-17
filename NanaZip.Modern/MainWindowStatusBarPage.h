@@ -19,7 +19,6 @@ namespace winrt::NanaZip::Modern::implementation
         void UpdateStatus(
             _In_opt_ LPCWSTR StatusText1,
             _In_opt_ LPCWSTR StatusText2,
-            _In_opt_ LPCWSTR StatusText3,
             _In_opt_ LPCWSTR StatusText4);
 
     private:

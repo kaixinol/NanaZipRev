@@ -878,7 +878,6 @@ void CPanel::Refresh_StatusBar()
       _statusBarWindow,
       MyFormatNew(g_App.LangString_N_SELECTED_ITEMS, temp).Ptr(),
       selectSizeString,
-      nullptr,
       dateString);
   // **************** NanaZip Modification End ****************
 

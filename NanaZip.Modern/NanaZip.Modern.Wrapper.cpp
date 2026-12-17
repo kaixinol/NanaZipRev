@@ -537,7 +537,6 @@ EXTERN_C VOID WINAPI K7ModernUpdateMainWindowStatusBarStatus(
     _In_ HWND WindowHandle,
     _In_opt_ LPCWSTR StatusText1,
     _In_opt_ LPCWSTR StatusText2,
-    _In_opt_ LPCWSTR StatusText3,
     _In_opt_ LPCWSTR StatusText4)
 {
     using ProcType = decltype(::K7ModernUpdateMainWindowStatusBarStatus)*;
@@ -560,7 +559,6 @@ EXTERN_C VOID WINAPI K7ModernUpdateMainWindowStatusBarStatus(
             WindowHandle,
             StatusText1,
             StatusText2,
-            StatusText3,
             StatusText4);
     }
 }

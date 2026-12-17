@@ -384,8 +384,6 @@ EXTERN_C LPVOID WINAPI K7ModernCreateMainWindowStatusBarPage(
  *                    text is empty.
  * @param StatusText2 The second status text. If this parameter is nullptr, the
  *                    text is empty.
- * @param StatusText3 The third status text. If this parameter is nullptr, the
- *                    text is empty.
  * @param StatusText4 The fourth status text. If this parameter is nullptr, the
  *                    text is empty.
  */
@@ -393,7 +391,6 @@ EXTERN_C VOID WINAPI K7ModernUpdateMainWindowStatusBarStatus(
     _In_ HWND WindowHandle,
     _In_opt_ LPCWSTR StatusText1,
     _In_opt_ LPCWSTR StatusText2,
-    _In_opt_ LPCWSTR StatusText3,
     _In_opt_ LPCWSTR StatusText4);
 
 #endif // !NANAZIP_MODERN_EXPERIENCE

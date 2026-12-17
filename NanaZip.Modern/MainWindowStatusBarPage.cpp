@@ -29,12 +29,10 @@ namespace winrt::NanaZip::Modern::implementation
     void MainWindowStatusBarPage::UpdateStatus(
         _In_opt_ LPCWSTR StatusText1,
         _In_opt_ LPCWSTR StatusText2,
-        _In_opt_ LPCWSTR StatusText3,
         _In_opt_ LPCWSTR StatusText4)
     {
         this->StatusText1TextBlock().Text(StatusText1 ? StatusText1 : L"");
         this->StatusText2TextBlock().Text(StatusText2 ? StatusText2 : L"");
-        this->StatusText3TextBlock().Text(StatusText3 ? StatusText3 : L"");
         this->StatusText4TextBlock().Text(StatusText4 ? StatusText4 : L"");
     }
 }
@@ -55,7 +53,6 @@ EXTERN_C VOID WINAPI K7ModernUpdateMainWindowStatusBarStatus(
     _In_ HWND WindowHandle,
     _In_opt_ LPCWSTR StatusText1,
     _In_opt_ LPCWSTR StatusText2,
-    _In_opt_ LPCWSTR StatusText3,
     _In_opt_ LPCWSTR StatusText4)
 {
     if (!WindowHandle)
@@ -84,6 +81,5 @@ EXTERN_C VOID WINAPI K7ModernUpdateMainWindowStatusBarStatus(
     winrt::get_self<Implementation>(InstanceObject)->UpdateStatus(
         StatusText1,
         StatusText2,
-        StatusText3,
         StatusText4);
 }
