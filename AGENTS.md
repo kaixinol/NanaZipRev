@@ -10,6 +10,8 @@ A commit message is one sentence, then an optional paragraph of detail, then an 
 
 Add the `See` line only when the change addresses upstream behavior; fixing what an earlier commit of this fork introduced gets no reference, even when it edits inherited code.
 
+For a non-merge commit, strip attribution noise from the subject, including parentheticals such as `(Thanks to ...)` and `(Collaborate with ...)`, and move any full GitHub issue URL directly embedded in the subject into a `See M2Team/NanaZip#N` body line. Leave the native GitHub `(#N)` pull-reference suffix in the subject. Do not apply this message cleanup to merge commits or rewrite their pull-request references.
+
 ## Keep changes minimal
 
 Reuse the existing code structure and interfaces. Do not refactor unrelated modules, add dependencies, or reformat code the change does not touch.
